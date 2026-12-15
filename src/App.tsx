@@ -3,10 +3,9 @@ import {
   Home,
   Gift,
   Calendar,
-  MessageCircleHeart,
+  MessageCircle,
   Gamepad2,
   ShieldCheck,
-  ChevronDown,
   Sparkles,
   RefreshCw,
   Share2,
@@ -25,12 +24,17 @@ import { CreateEventModal } from './components/CreateEventModal';
 
 const STORAGE_MEMBER_KEY = 'bethany_current_member_id';
 
-const NAV_ITEMS: { id: ActiveTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
-  { id: 'courtyard', label: 'Courtyard', shortLabel: 'Home', icon: Home },
-  { id: 'exchange', label: 'Magi’s Draw', shortLabel: 'Gifts', icon: Gift },
-  { id: 'gatherings', label: 'Gatherings', shortLabel: 'Events', icon: Calendar },
-  { id: 'community', label: 'Upper Room', shortLabel: 'Church', icon: MessageCircleHeart },
-  { id: 'games', label: 'Galilee Games', shortLabel: 'Games', icon: Gamepad2 },
+const NAV_ITEMS: {
+  id: ActiveTab;
+  label: string;
+  shortLabel: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
+  { id: 'courtyard', label: 'Home', shortLabel: 'Home', icon: Home },
+  { id: 'exchange', label: 'Gifts', shortLabel: 'Gifts', icon: Gift },
+  { id: 'gatherings', label: 'Events', shortLabel: 'Events', icon: Calendar },
+  { id: 'community', label: 'Community', shortLabel: 'Church', icon: MessageCircle },
+  { id: 'games', label: 'Games', shortLabel: 'Games', icon: Gamepad2 },
 ];
 
 export default function App() {
@@ -56,7 +60,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 4200);
+    const id = window.setTimeout(() => setToast(null), 3800);
     return () => window.clearTimeout(id);
   }, [toast]);
 
@@ -68,7 +72,6 @@ export default function App() {
       setLoadError('');
       setCurrentMemberId((prev) => {
         if (prev && data.members.some((m) => m.id === prev)) return prev;
-        // Default to Sister Grace or first member so demo feels immediate
         const preferred =
           data.members.find((m) => m.id === 'mem-abena') ||
           data.members.find((m) => m.id === 'mem-kwame') ||
@@ -80,7 +83,7 @@ export default function App() {
     } catch (err) {
       if (!silent) {
         setLoadError(
-          err instanceof Error ? err.message : 'Unable to reach Bethany Church Hub server.'
+          err instanceof Error ? err.message : 'Unable to reach Bethany server.'
         );
       }
     } finally {
@@ -90,7 +93,6 @@ export default function App() {
 
   useEffect(() => {
     fetchBootstrap(false);
-    // Gentle background sync every 25s so church members see live updates
     const interval = window.setInterval(() => fetchBootstrap(true), 25000);
     return () => window.clearInterval(interval);
   }, [fetchBootstrap]);
@@ -115,29 +117,27 @@ export default function App() {
 
   async function handleShareApp() {
     const shareUrl = window.location.href;
-    const shareTitle = `${state?.church.name || 'Our Church'} — Bethany Fellowship & Gift Exchange`;
-    const shareText = `Join our church hub on Bethany for Sunday's Gift Exchange, events, prayer wall & Bible games!`;
+    const shareTitle = `Bethany — ${state?.church.name || 'Protestant Union Community'}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        await navigator.share({ title: shareTitle, url: shareUrl });
         return;
       }
       await navigator.clipboard.writeText(shareUrl);
-      showToast('Invite link copied! Paste it in your church WhatsApp group.');
+      showToast('Link copied — paste in your church group.');
     } catch {
-      // User dismissed share sheet
+      // Dismissed
     }
   }
 
   if (loading && !state) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAF7F2] p-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2] p-6">
         <div className="text-center space-y-3">
-          <div className="w-14 h-14 rounded-2xl bg-[#2F5D46] text-[#F8D695] flex items-center justify-center mx-auto shadow-md animate-pulse">
-            <Sparkles className="w-7 h-7" />
+          <div className="w-11 h-11 rounded-2xl bg-[#111315] text-white flex items-center justify-center mx-auto animate-pulse">
+            <Sparkles className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl font-semibold text-[#1F2421]">Opening Bethany...</h1>
-          <p className="text-xs text-[#6B746E]">Preparing the courtyard, scrolls &amp; games</p>
+          <p className="text-xs font-medium text-[#6E7178]">Opening Bethany…</p>
         </div>
       </div>
     );
@@ -145,15 +145,15 @@ export default function App() {
 
   if (loadError || !state) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAF7F2] p-6">
-        <div className="bethany-card p-8 max-w-md text-center space-y-4">
-          <h1 className="text-2xl font-semibold text-[#1F2421]">Could Not Connect</h1>
-          <p className="text-sm text-[#59615C]">{loadError}</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2] p-6">
+        <div className="min-card p-8 max-w-sm text-center space-y-4">
+          <h1 className="text-lg font-bold">Connection issue</h1>
+          <p className="text-xs text-[#6E7178]">{loadError}</p>
           <button
             onClick={() => fetchBootstrap(false)}
-            className="px-5 py-2.5 rounded-xl bg-[#2F5D46] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className="w-4 h-4" /> Retry Connection
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
           </button>
         </div>
       </div>
@@ -164,95 +164,92 @@ export default function App() {
     state.members.find((m) => m.id === currentMemberId) || state.members[0];
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#1F2421] flex flex-col pb-mobile-nav md:pb-8 overflow-x-hidden">
-      {/* Top Sunlit Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#EAE2D6]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Brand Emblem */}
+    <div className="min-h-screen bg-[#F7F6F2] text-[#111315] flex flex-col pb-mobile-dock md:pb-12">
+      {/* Translucent Airy Top Bar (Luma / Apple style) */}
+      <header className="sticky top-0 z-40 bg-[#F7F6F2]/85 backdrop-blur-xl border-b border-black/[0.05]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          {/* Brand */}
           <button
             onClick={() => handleNavigate('courtyard')}
-            className="flex items-center gap-2 sm:gap-2.5 text-left cursor-pointer group shrink-0 min-w-0"
+            className="flex items-center gap-2.5 text-left cursor-pointer group shrink-0 min-w-0"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#2F5D46] group-hover:bg-[#234735] text-[#F8D695] flex items-center justify-center shadow-xs transition shrink-0">
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#111315] group-hover:bg-[#1F4B38] text-white flex items-center justify-center transition shrink-0">
+              <Sparkles className="w-4 h-4 text-[#F8D695]" />
             </div>
             <div className="leading-tight min-w-0">
-              <div className="font-serif-display text-base sm:text-lg font-extrabold text-[#1F2421] tracking-tight">
+              <div className="font-display text-[15px] font-bold text-[#111315] tracking-tight">
                 {state.church.hubTitle}
               </div>
-              <div className="text-[10px] sm:text-[11px] font-medium text-[#565F59] max-w-[138px] sm:max-w-[210px] truncate">
+              <div className="text-[10px] sm:text-[11px] text-[#6E7178] max-w-[118px] sm:max-w-[220px] truncate">
                 {state.church.tagline || state.church.name}
               </div>
             </div>
           </button>
 
-          {/* Desktop Center Nav */}
-          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 bg-[#F3EDE2]/75 p-1 rounded-2xl border border-[#EAE0CF]">
+          {/* Clean Borderless Desktop Nav */}
+          <nav className="hidden md:flex items-center gap-1">
             {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => handleNavigate(item.id)}
-                  className={`px-2.5 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition cursor-pointer ${
                     active
-                      ? 'bg-white text-[#2F5D46] shadow-2xs'
-                      : 'text-[#59615C] hover:text-[#1F2421]'
+                      ? 'bg-[#111315] text-white'
+                      : 'text-[#6E7178] hover:text-[#111315] hover:bg-black/[0.04]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#C98A2B]' : ''}`} />
                   {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right Controls: Share + Steward Console + Member Switcher */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Minimal Right Controls */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={handleShareApp}
-              title="Share invite link with church members"
-              className="p-2 sm:px-2.5 sm:py-2 rounded-xl border border-[#E7DFD2] bg-white hover:border-[#C8B9A0] text-[#59615C] hover:text-[#2F5D46] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              aria-label="Share church link"
+              title="Share link"
+              aria-label="Share link"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-[#52525B] flex items-center justify-center transition cursor-pointer"
             >
-              <Share2 className="w-4 h-4" />
-              <span className="hidden xl:inline">Share</span>
+              <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             <button
               onClick={() => setOrganizerOpen(true)}
-              title="Church Steward / Organizer Console"
-              className={`p-2 sm:px-3 sm:py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                organizerPin
-                  ? 'bg-[#FDF4E3] border-[#E2BA6F] text-[#8E5B13]'
-                  : 'bg-white border-[#E7DFD2] text-[#59615C] hover:border-[#C8B9A0]'
-              }`}
+              title="Steward Console"
               aria-label="Steward Console"
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                organizerPin
+                  ? 'bg-[#FEF3C7] border-[#F59E0B]/40 text-[#92400E]'
+                  : 'bg-white border-black/[0.06] text-[#52525B] hover:bg-[#EFECE6]'
+              }`}
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span className="hidden lg:inline">Steward</span>
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             {currentMember && (
               <button
                 onClick={() => setSwitcherOpen(true)}
-                className="flex items-center gap-1.5 sm:gap-2 pl-1 pr-2 sm:pl-1.5 sm:pr-2.5 py-1 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#E7DFD2] transition cursor-pointer shadow-2xs"
-                title="Switch member or join as someone new"
+                className="flex items-center gap-1.5 sm:gap-2 pl-1 pr-2.5 sm:pr-3 py-1 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] transition cursor-pointer"
+                title="Switch profile or join"
               >
                 <Avatar name={currentMember.name} color={currentMember.avatarColor} size="xs" />
-                <span className="text-xs font-semibold text-[#1F2421] max-w-[78px] sm:max-w-[120px] truncate">
-                  {currentMember.name.replace(/^(Bro\.|Sis\.|Pastor|Sister|Brother|Elder)\s+/i, '').split(' ')[0]}
+                <span className="text-xs font-semibold text-[#111315] max-w-[64px] sm:max-w-[110px] truncate">
+                  {currentMember.name
+                    .replace(/^(Bro\.|Sis\.|Pastor|Sister|Brother|Elder)\s+/i, '')
+                    .split(' ')[0]}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#848C87] shrink-0" />
               </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-8">
+      {/* Spacious Editorial Content Container */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
         {activeTab === 'courtyard' && currentMember && (
           <CourtyardHome
             state={state}
@@ -311,20 +308,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Subtle Warm Footer */}
-      <footer className="hidden md:block max-w-6xl w-full mx-auto px-6 pt-4 pb-6 border-t border-[#EAE2D6] text-xs text-[#848C87]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>
-            <strong>Bethany</strong> · Built for {state.church.name} — Gift Exchanges, Church
-            Gatherings, Fellowship &amp; Scripture Games.
-          </span>
-          <span>“How good and pleasant it is when God’s people live together in unity!” — Psalm 133:1</span>
-        </div>
-      </footer>
-
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FFFDF9]/96 backdrop-blur-md border-t border-[#E7DFD2] px-2 pt-1.5 pb-safe shadow-[0_-4px_16px_rgba(31,36,33,0.06)]">
-        <div className="grid grid-cols-5 gap-1">
+      {/* Floating Glass Capsule Dock (Mobile) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-safe pointer-events-none">
+        <nav className="pointer-events-auto mx-auto max-w-md bg-white/92 backdrop-blur-xl border border-black/[0.08] rounded-full p-1.5 shadow-[0_12px_32px_-8px_rgba(17,19,21,0.18)] grid grid-cols-5 gap-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -332,19 +318,21 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => handleNavigate(item.id)}
-                className={`flex flex-col items-center justify-center py-2 min-h-[52px] rounded-xl cursor-pointer ${
-                  active ? 'text-[#2F5D46] bg-[#E8F1EC]/85 font-bold' : 'text-[#6B746E]'
+                className={`flex flex-col items-center justify-center py-2 rounded-full transition cursor-pointer ${
+                  active ? 'bg-[#111315] text-white' : 'text-[#6E7178]'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${active ? 'text-[#2F5D46]' : ''}`} />
-                <span className="text-[10px] font-semibold mt-0.5 leading-none">{item.shortLabel}</span>
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] font-semibold mt-0.5 leading-none">
+                  {item.shortLabel}
+                </span>
               </button>
             );
           })}
-        </div>
-      </nav>
+        </nav>
+      </div>
 
-      {/* Modals */}
+      {/* Global Modals */}
       <MemberSwitcherModal
         isOpen={switcherOpen}
         onClose={() => setSwitcherOpen(false)}
@@ -380,11 +368,11 @@ export default function App() {
         />
       )}
 
-      {/* Toast Notification */}
+      {/* Minimal Pill Toast */}
       {toast && (
-        <div className="fixed bottom-24 md:bottom-6 right-3 left-3 sm:left-auto sm:right-6 sm:max-w-md z-50 animate-pop-in pointer-events-none">
-          <div className="px-4 py-3 rounded-2xl bg-[#1F2421] text-[#FFFDF9] text-xs sm:text-sm font-medium shadow-xl border border-[#2F5D46] flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-[#F8D695] shrink-0" />
+        <div className="fixed bottom-24 md:bottom-6 inset-x-4 sm:left-auto sm:right-6 sm:max-w-sm z-50 animate-enter pointer-events-none flex justify-center sm:justify-end">
+          <div className="px-4 py-2.5 rounded-full bg-[#111315] text-white text-xs font-medium shadow-xl flex items-center gap-2">
+            <Sparkles className="w-3.5 h-3.5 text-[#F8D695] shrink-0" />
             <span>{toast}</span>
           </div>
         </div>

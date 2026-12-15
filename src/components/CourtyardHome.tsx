@@ -1,23 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Gift,
-  Calendar,
-  Gamepad2,
-  MessageCircleHeart,
-  Sparkles,
   ArrowRight,
-  Users,
   BookOpen,
-  Landmark,
-  Trophy,
-  Plus,
+  Calendar,
   Crown,
+  Gift,
+  MapPin,
+  Plus,
+  Sparkles,
+  Trophy,
 } from 'lucide-react';
-import type { ActiveTab, AppState, Member } from '../types';
-import { getBiblicalRank, getNehemiahGate, CHARACTER_BADGES } from '../data/bibleContent';
-import { SUB_UNION_LIST } from '../data/unions';
+import type { ActiveTab, AppState, Member, SubUnionId } from '../types';
+import { getBiblicalRank, getNehemiahGate } from '../data/bibleContent';
+import { SUB_UNIONS, SUB_UNION_LIST } from '../data/unions';
 import { Avatar } from './Avatar';
+import { AvatarStack } from './AvatarStack';
 import { UnionBadge } from './UnionBadge';
+import { Modal } from './Modal';
 
 interface CourtyardHomeProps {
   state: AppState;
@@ -32,10 +31,22 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
   onNavigate,
   onOpenCreateEvent,
 }) => {
+  const [verseOpen, setVerseOpen] = useState(false);
+  const [selectedUnionModal, setSelectedUnionModal] = useState<SubUnionId | null>(null);
+
+  const firstName = currentMember.name
+    .replace(/^(Bro\.|Sis\.|Pastor|Sister|Brother|Elder)\s+/i, '')
+    .split(' ')[0];
+
   const rankInfo = getBiblicalRank(currentMember.talents);
   const featuredExchange =
     state.events.find((e) => e.giftExchange && e.status === 'live') ||
     state.events.find((e) => e.giftExchange);
+
+  const memberMap = new Map(state.members.map((m) => [m.id, m]));
+  const exchangeMembers = (featuredExchange?.giftExchange?.participants || [])
+    .map((p) => memberMap.get(p.memberId))
+    .filter((m): m is Member => Boolean(m));
 
   const wallPct = Math.min(
     100,
@@ -43,508 +54,379 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
   );
   const gateInfo = getNehemiahGate(state.church.nehemiahStones);
 
-  const isInFeaturedExchange = Boolean(
-    featuredExchange?.giftExchange?.participants.some((p) => p.memberId === currentMember.id)
-  );
-
-  const topHeroes = [...state.members]
-    .sort((a, b) => b.talents - a.talents)
-    .slice(0, 4);
-
-  const latestPosts = state.posts.slice(0, 3);
-
   const puPresident = state.members.find((m) =>
     (m.centralRole || '').toLowerCase().includes('pu president')
   );
 
   const unionStats = SUB_UNION_LIST.map((u) => {
-    const unionMembers = state.members.filter((m) => m.union === u.id);
-    const president = unionMembers.find((m) =>
-      (m.unionRole || '').toLowerCase().includes('president') &&
-      !(m.unionRole || '').toLowerCase().includes('vice')
+    const members = state.members.filter((m) => m.union === u.id);
+    const president = members.find(
+      (m) =>
+        (m.unionRole || '').toLowerCase().includes('president') &&
+        !(m.unionRole || '').toLowerCase().includes('vice')
     );
-    const totalTalents = unionMembers.reduce((sum, m) => sum + (m.talents || 0), 0);
-    return { meta: u, count: unionMembers.length, president, totalTalents };
+    const execs = members.filter(
+      (m) => m.id !== president?.id && m.unionRole && m.unionRole !== 'Member'
+    );
+    const totalTalents = members.reduce((sum, m) => sum + (m.talents || 0), 0);
+    return { meta: u, members, president, execs, totalTalents };
   });
 
+  const modalUnionData = selectedUnionModal
+    ? unionStats.find((u) => u.meta.id === selectedUnionModal) || null
+    : null;
+
   return (
-    <div className="space-y-6 animate-pop-in">
-      {/* Sunlit Welcome Hero */}
-      <section className="sunlit-hero rounded-3xl p-5 sm:p-8 relative overflow-hidden">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-center">
-          <div className="lg:col-span-7 space-y-3.5 sm:space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/90 border border-[#E7DFD2] text-[11px] sm:text-xs font-semibold text-[#2F5D46] shadow-2xs">
-                <Sparkles className="w-3.5 h-3.5 text-[#C98A2B] shrink-0" />
-                <span className="truncate">{state.church.tagline || state.church.name}</span>
-              </div>
-              <UnionBadge union={currentMember.union} size="sm" />
-              {currentMember.centralRole && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FDF4E3] border border-[#EED7A8] text-[11px] font-bold text-[#8E5B13]">
-                  <Crown className="w-3 h-3" /> {currentMember.centralRole}
-                </span>
-              )}
-            </div>
-
-            <h1 className="text-2xl sm:text-4xl font-bold text-[#1F2421] leading-tight">
-              Grace &amp; peace,{' '}
-              <span className="text-[#2F5D46]">
-                {currentMember.name.split(' ').slice(0, 2).join(' ')}
+    <div className="space-y-8 sm:space-y-10 animate-enter">
+      {/* Minimal Open Header — Zero Box Clutter */}
+      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="micro-label">{state.church.name}</span>
+            <UnionBadge union={currentMember.union} size="xs" />
+            {currentMember.centralRole && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-semibold">
+                <Crown className="w-2.5 h-2.5" /> {currentMember.centralRole}
               </span>
-              .
-            </h1>
-
-            <p className="text-sm sm:text-base text-[#565F59] max-w-xl leading-relaxed">
-              Welcome to <strong>{state.church.hubTitle}</strong> — the unified campus fellowship hub
-              for <strong>{state.church.name}</strong> (GHAMSU, EPSU, ZISAM &amp; Associates).
-            </p>
-
-            {/* Daily Manna Verse */}
-            <div className="p-4 rounded-2xl bg-white/80 border border-[#EAE0CF] flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#FDF4E3] text-[#A66F1C] flex items-center justify-center shrink-0 mt-0.5">
-                <BookOpen className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#A66F1C]">
-                  Daily Manna · {state.church.dailyVerse.reference}
-                </div>
-                <p className="text-sm text-[#323A35] italic mt-0.5 leading-relaxed">
-                  “{state.church.dailyVerse.text}”
-                </p>
-              </div>
-            </div>
-
-            {/* Primary CTAs */}
-            <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 sm:gap-3 pt-1">
-              {featuredExchange && (
-                <button
-                  onClick={() => onNavigate('exchange', featuredExchange.id)}
-                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#2F5D46] hover:bg-[#234735] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
-                >
-                  <Gift className="w-4 h-4 text-[#F8D695] shrink-0" />
-                  <span>
-                    {featuredExchange.giftExchange?.status === 'drawn'
-                      ? 'Open My Secret Scroll'
-                      : isInFeaturedExchange
-                        ? 'Open Sunday’s Gift Exchange'
-                        : 'Join Sunday’s Gift Exchange'}
-                  </span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-              )}
-              <button
-                onClick={onOpenCreateEvent}
-                className="w-full sm:w-auto px-4 py-3 rounded-xl bg-white hover:bg-[#F3EDE2] text-[#2F5D46] border border-[#D8CCB8] text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Host Any Church Event
-              </button>
-            </div>
-          </div>
-
-          {/* Right Spotlight: Featured Sunday Gift Exchange Card */}
-          <div className="lg:col-span-5">
-            {featuredExchange && featuredExchange.giftExchange ? (
-              <div className="parchment-scroll rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#C98A2B] text-white whitespace-nowrap shrink-0">
-                    ★ Featured Exchange
-                  </span>
-                  <span className="text-[11px] font-mono-code font-medium text-[#7D5112] whitespace-nowrap">
-                    {featuredExchange.date} · {featuredExchange.time}
-                  </span>
-                </div>
-
-                <div>
-                  <h2 className="text-xl font-semibold text-[#1F2421]">
-                    {featuredExchange.title}
-                  </h2>
-                  <p className="text-xs text-[#6B5A3E] mt-1">
-                    Theme: <strong>{featuredExchange.giftExchange.theme}</strong>
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-white/80 rounded-xl p-2.5 border border-[#EAD7B3]">
-                    <div className="text-lg font-bold text-[#1F2421]">
-                      {featuredExchange.giftExchange.stats.totalParticipants}
-                    </div>
-                    <div className="text-[11px] text-[#7D6A4A]">Joined</div>
-                  </div>
-                  <div className="bg-white/80 rounded-xl p-2.5 border border-[#EAD7B3]">
-                    <div className="text-lg font-bold text-[#2F5D46]">
-                      {featuredExchange.giftExchange.status === 'open'
-                        ? 'Open'
-                        : featuredExchange.giftExchange.status === 'drawn'
-                          ? 'Drawn!'
-                          : 'Revealed'}
-                    </div>
-                    <div className="text-[11px] text-[#7D6A4A]">Status</div>
-                  </div>
-                  <div className="bg-white/80 rounded-xl p-2.5 border border-[#EAD7B3]">
-                    <div className="text-lg font-bold text-[#C45D3E]">
-                      {featuredExchange.giftExchange.exclusions.length}
-                    </div>
-                    <div className="text-[11px] text-[#7D6A4A]">Guards</div>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => onNavigate('exchange', featuredExchange.id)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#C98A2B] hover:bg-[#A66F1C] text-white text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
-                >
-                  Enter The Magi’s Draw
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <div className="bethany-card p-6 text-center space-y-3">
-                <Gift className="w-10 h-10 text-[#C98A2B] mx-auto" />
-                <h3 className="text-lg font-semibold">No Gift Exchange Active Yet</h3>
-                <p className="text-xs text-[#6B746E]">
-                  Create any church gathering with The Magi’s Draw module enabled!
-                </p>
-                <button
-                  onClick={onOpenCreateEvent}
-                  className="px-4 py-2 rounded-xl bg-[#2F5D46] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Create Event
-                </button>
-              </div>
             )}
           </div>
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#111315] tracking-tight">
+            Peace, {firstName}.
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setVerseOpen(true)}
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-xs font-medium text-[#52525B] inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#C68728]" />
+            {state.church.dailyVerse.reference}
+          </button>
+          <button
+            onClick={onOpenCreateEvent}
+            className="px-4 py-2 rounded-full bg-[#111315] hover:bg-[#27272A] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Event
+          </button>
         </div>
       </section>
 
-      {/* The 4 Campus Sub-Unions Strip */}
+      {/* Luma / Apple-Invites Featured Exchange Card */}
+      {featuredExchange && featuredExchange.giftExchange && (
+        <section className="invite-canvas rounded-[28px] p-6 sm:p-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-3.5 max-w-xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111315] text-white text-[10px] font-semibold uppercase tracking-wider">
+                  <Sparkles className="w-3 h-3 text-[#F8D695]" />
+                  {featuredExchange.giftExchange.status === 'open'
+                    ? 'Open Now'
+                    : featuredExchange.giftExchange.status === 'drawn'
+                      ? 'Scrolls Sealed'
+                      : 'Revealed'}
+                </span>
+                <span className="font-mono-code text-xs text-[#6E7178]">
+                  {featuredExchange.date} · {featuredExchange.time}
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-bold text-[#111315] leading-snug">
+                {featuredExchange.title}
+              </h2>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#6E7178]">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#1F4B38]" />
+                  {featuredExchange.location}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Gift className="w-3.5 h-3.5 text-[#C68728]" />
+                  Gold · Frankincense · Myrrh
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-4 pt-3 md:pt-0 border-t md:border-t-0 border-black/[0.06]">
+              <div className="flex items-center gap-2.5">
+                <AvatarStack members={exchangeMembers} max={5} size="sm" />
+              </div>
+
+              <button
+                onClick={() => onNavigate('exchange', featuredExchange.id)}
+                className="px-5 py-3 rounded-full bg-[#1F4B38] hover:bg-[#173A2B] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition cursor-pointer shadow-sm shrink-0"
+              >
+                {featuredExchange.giftExchange.status === 'drawn'
+                  ? 'Open My Scroll'
+                  : 'Magi’s Draw'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4 Sub-Unions Minimal Visual Dock (Tap any tile for modal) */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-[#1F2421]">
-              {state.church.name} — Four Sub-Unions, One Family
-            </h2>
-            <p className="text-xs text-[#6B746E]">
-              {puPresident ? (
-                <>
-                  Central Oversight: <strong className="text-[#2F5D46]">{puPresident.name}</strong>{' '}
-                  ({puPresident.centralRole}) ·{' '}
-                </>
-              ) : null}
-              Tap any sub-union to view leadership &amp; members
-            </p>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="micro-label">The Four Sub-Unions</span>
+            {puPresident && (
+              <span className="hidden sm:inline text-xs text-[#6E7178]">
+                · Pres. {puPresident.name}
+              </span>
+            )}
           </div>
           <button
             onClick={() => onNavigate('community')}
-            className="text-xs font-semibold text-[#2F5D46] hover:underline cursor-pointer"
+            className="text-xs font-medium text-[#6E7178] hover:text-[#111315] transition cursor-pointer"
           >
-            View Full Union Structure →
+            Leadership →
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {unionStats.map(({ meta, count, president, totalTalents }) => (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {unionStats.map(({ meta, members, totalTalents }) => (
             <button
               key={meta.id}
-              onClick={() => onNavigate('community')}
-              className="rounded-2xl p-4 text-left border transition hover:shadow-md cursor-pointer flex flex-col justify-between gap-2.5"
-              style={{
-                backgroundColor: meta.softBg,
-                borderColor: meta.border,
-              }}
+              onClick={() => setSelectedUnionModal(meta.id)}
+              className="min-card min-card-interactive p-4 text-left flex flex-col justify-between gap-3 cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
                 <UnionBadge union={meta.id} size="sm" showSwatches />
-                <span className="text-[11px] font-mono-code font-bold text-[#47504A]">
-                  {totalTalents} pts
+                <span className="font-mono-code text-[11px] font-semibold text-[#6E7178]">
+                  {totalTalents}
                 </span>
               </div>
-              <div>
-                <div className="text-[11px] font-medium text-[#59615C] line-clamp-1">
-                  {meta.fullName}
-                </div>
-                <div className="text-xs font-semibold text-[#1F2421] mt-1 truncate">
-                  Pres: {president ? president.name : 'TBD'}
-                </div>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-[#59615C] pt-1.5 border-t border-black/6">
-                <span>{count} member{count === 1 ? '' : 's'}</span>
-                <span className="font-semibold" style={{ color: meta.textOnLight }}>
-                  {meta.colorSummary.split(' · ')[0]}
-                </span>
+              <div className="flex items-center justify-between">
+                <AvatarStack members={members} max={3} size="xs" />
+                <span className="text-[11px] text-[#8A8E96]">{members.length}</span>
               </div>
             </button>
           ))}
         </div>
       </section>
 
-      {/* Cooperative Church Goal ("Nehemiah's Wall") + Member Rank */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Nehemiah's Wall */}
-        <div className="lg:col-span-7 bethany-card p-5 sm:p-6 flex flex-col justify-between space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#FCEEE9] text-[#C45D3E] flex items-center justify-center shrink-0">
-                <Landmark className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#C45D3E]">
-                  Cooperative Church Monument · Nehemiah 4
-                </div>
-                <h3 className="text-lg font-semibold text-[#1F2421]">
-                  Rebuilding Nehemiah’s Wall Together
-                </h3>
-                <p className="text-xs text-[#6B746E] mt-0.5">
-                  Every prayer clicked, gift prepared, post shared, and Bible game played adds stones!
-                </p>
-              </div>
+      {/* Clean Minimal Bento Glance: Nehemiah's Wall + Quick Games */}
+      <section className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        {/* Nehemiah's Wall & Rank */}
+        <div className="md:col-span-5 min-card p-5 flex flex-col justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="micro-label">Nehemiah’s Wall</span>
+              <span className="font-mono-code text-xs font-semibold text-[#111315]">
+                {state.church.nehemiahStones}/{state.church.nehemiahGoal}
+              </span>
             </div>
-            <div className="text-right shrink-0">
-              <div className="text-2xl font-bold font-serif-display text-[#1F2421]">
-                {state.church.nehemiahStones}
-              </div>
-              <div className="text-[11px] text-[#848C87]">
-                of {state.church.nehemiahGoal} stones
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="h-3.5 rounded-full bg-[#F3EDE2] overflow-hidden p-0.5 border border-[#E7DFD2]">
+            <div className="h-2 rounded-full bg-[#EFECE6] overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#C45D3E] via-[#C98A2B] to-[#2F5D46] transition-all duration-700"
+                className="h-full rounded-full bg-[#1F4B38] transition-all duration-700"
                 style={{ width: `${Math.max(6, wallPct)}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-xs text-[#59615C]">
-              <span>
-                Current Landmark: <strong className="text-[#2F5D46]">{gateInfo.current.name}</strong>
-              </span>
-              <span>
-                Next Gate: <strong>{gateInfo.next.name}</strong> ({wallPct}%)
-              </span>
+            <div className="flex items-center justify-between text-[11px] text-[#6E7178]">
+              <span>{gateInfo.current.name}</span>
+              <span>{wallPct}%</span>
             </div>
           </div>
-        </div>
 
-        {/* Active Member Biblical Place Rank */}
-        <div className="lg:col-span-5 bethany-card p-5 sm:p-6 flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Avatar name={currentMember.name} color={currentMember.avatarColor} size="md" />
+          <div className="pt-4 border-t border-black/[0.05] flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Avatar name={currentMember.name} color={currentMember.avatarColor} size="sm" />
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#848C87]">
-                  Your Biblical Place Rank
-                </div>
-                <div className="text-lg font-bold font-serif-display" style={{ color: rankInfo.current.color }}>
-                  {rankInfo.current.name}{' '}
-                  <span className="text-xs font-sans font-normal text-[#6B746E]">
-                    · {rankInfo.current.subtitle}
-                  </span>
-                </div>
+                <div className="text-xs font-bold text-[#111315]">{rankInfo.current.name}</div>
+                <div className="text-[11px] text-[#6E7178]">{currentMember.talents} Talents</div>
               </div>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-[#FDF4E3] text-[#9B6514] text-sm font-bold">
-              {currentMember.talents} Talents
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="h-2.5 rounded-full bg-[#F3EDE2] overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${Math.max(8, rankInfo.progressPct)}%`,
-                  backgroundColor: rankInfo.current.color,
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-[#6B746E]">
-              <span>
-                {currentMember.badges.length} Character Badge{currentMember.badges.length === 1 ? '' : 's'}
-              </span>
-              <span>
-                {rankInfo.next
-                  ? `${rankInfo.next.minTalents - currentMember.talents} Talents to ${rankInfo.next.name}`
-                  : 'Highest Peak Reached!'}
-              </span>
-            </div>
-          </div>
-
-          {currentMember.badges.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {currentMember.badges.slice(0, 4).map((bId) => {
-                const badge = CHARACTER_BADGES[bId];
-                if (!badge) return null;
-                return (
-                  <span
-                    key={bId}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold"
-                    style={{ backgroundColor: badge.bg, color: badge.text }}
-                    title={badge.description}
-                  >
-                    {badge.emoji} {badge.title}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Three Feature Columns: Events, Upper Room Buzz, Courts of Galilee */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Upcoming Gatherings */}
-        <div className="bethany-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-[#2F5D46]" />
-              <h3 className="text-base font-semibold">Church Gatherings</h3>
-            </div>
-            <button
-              onClick={() => onNavigate('gatherings')}
-              className="text-xs font-semibold text-[#2F5D46] hover:underline cursor-pointer"
-            >
-              View all ({state.events.length})
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            {state.events.slice(0, 3).map((evt) => (
-              <button
-                key={evt.id}
-                onClick={() =>
-                  onNavigate(evt.giftExchange ? 'exchange' : 'gatherings', evt.id)
-                }
-                className="w-full text-left p-3.5 rounded-2xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#EFE8DC] transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between text-[11px] text-[#6B746E] mb-1">
-                  <span className="font-mono-code">{evt.date} · {evt.time}</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-[#2F5D46]">
-                    <Users className="w-3 h-3" /> {evt.rsvps.length}
-                  </span>
-                </div>
-                <div className="font-semibold text-sm text-[#1F2421] line-clamp-1">
-                  {evt.title}
-                </div>
-                <div className="flex flex-wrap gap-1 mt-2">
-                  {evt.modules.giftExchange && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FDF4E3] text-[#9B6514]">
-                      🎁 Magi’s Draw
-                    </span>
-                  )}
-                  {evt.modules.potluck && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E8F1EC] text-[#2F5D46]">
-                      🍞 Loaves &amp; Fishes
-                    </span>
-                  )}
-                  {evt.modules.games && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF3F7] text-[#2E6F8E]">
-                      🎮 Games
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Upper Room Latest */}
-        <div className="bethany-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MessageCircleHeart className="w-5 h-5 text-[#C45D3E]" />
-              <h3 className="text-base font-semibold">Upper Room Buzz</h3>
-            </div>
-            <button
-              onClick={() => onNavigate('community')}
-              className="text-xs font-semibold text-[#2F5D46] hover:underline cursor-pointer"
-            >
-              Open Feed
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            {latestPosts.map((post) => (
-              <button
-                key={post.id}
-                onClick={() => onNavigate('community')}
-                className="w-full text-left p-3.5 rounded-2xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#EFE8DC] transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <Avatar name={post.authorName} color={post.authorColor} size="xs" />
-                  <span className="text-xs font-semibold text-[#1F2421] truncate">
-                    {post.authorName}
-                  </span>
-                  <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-white text-[#6B746E] ml-auto">
-                    {post.type}
-                  </span>
-                </div>
-                {post.title && (
-                  <div className="text-xs font-semibold text-[#2F5D46] line-clamp-1">
-                    {post.title}
-                  </div>
-                )}
-                <p className="text-xs text-[#59615C] line-clamp-2 mt-0.5">{post.content}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Courts of Galilee + Mini Leaderboard */}
-        <div className="bethany-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Gamepad2 className="w-5 h-5 text-[#2E6F8E]" />
-              <h3 className="text-base font-semibold">Courts of Galilee</h3>
             </div>
             <button
               onClick={() => onNavigate('games')}
-              className="text-xs font-semibold text-[#2F5D46] hover:underline cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-[#F7F6F2] hover:bg-[#EFECE6] text-xs font-semibold text-[#111315] inline-flex items-center gap-1 cursor-pointer"
             >
-              Play Games
+              <Trophy className="w-3.5 h-3.5 text-[#C68728]" /> Cup
+            </button>
+          </div>
+        </div>
+
+        {/* Courts of Galilee 4-Icon Quick Launch */}
+        <div className="md:col-span-7 min-card p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between">
+            <span className="micro-label">Courts of Galilee</span>
+            <button
+              onClick={() => onNavigate('games')}
+              className="text-xs font-medium text-[#6E7178] hover:text-[#111315] cursor-pointer"
+            >
+              Play all →
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
-              { name: 'Scrolls of Solomon', sub: 'Bible Trivia', emoji: '📜', bg: '#FDF4E3' },
-              { name: 'Walls of Jericho', sub: '7-March Word', emoji: '🎺', bg: '#FCEEE9' },
-              { name: 'Who Am I?', sub: '5-Clue Mystery', emoji: '🔍', bg: '#EAF3F7' },
-              { name: 'Road to Emmaus', sub: 'Icebreakers', emoji: '🧭', bg: '#E8F1EC' },
+              { name: 'Solomon', tag: 'Trivia', emoji: '📜' },
+              { name: 'Jericho', tag: 'Word', emoji: '🎺' },
+              { name: 'Who Am I', tag: 'Clues', emoji: '🔍' },
+              { name: 'Emmaus', tag: 'Prompts', emoji: '🧭' },
             ].map((g) => (
               <button
                 key={g.name}
                 onClick={() => onNavigate('games')}
-                className="p-3 rounded-2xl text-left border border-[#EFE8DC] hover:border-[#D4C4AB] transition cursor-pointer"
-                style={{ backgroundColor: g.bg }}
+                className="p-3.5 rounded-2xl bg-[#F7F6F2] hover:bg-[#EFECE6] text-left transition cursor-pointer"
               >
-                <div className="text-lg">{g.emoji}</div>
-                <div className="text-xs font-bold text-[#1F2421] mt-1">{g.name}</div>
-                <div className="text-[11px] text-[#59615C]">{g.sub}</div>
+                <div className="text-xl">{g.emoji}</div>
+                <div className="text-xs font-bold text-[#111315] mt-2">{g.name}</div>
+                <div className="text-[11px] text-[#6E7178]">{g.tag}</div>
               </button>
             ))}
           </div>
+        </div>
+      </section>
 
-          <div className="pt-2 border-t border-[#EFE8DC]">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#6B746E] mb-2">
-              <Trophy className="w-3.5 h-3.5 text-[#C98A2B]" />
-              Hall of Heroes (Top Talents)
-            </div>
-            <div className="space-y-1.5">
-              {topHeroes.map((hero, idx) => (
-                <div key={hero.id} className="flex items-center gap-2 text-xs">
-                  <span className="w-4 font-bold text-[#A66F1C]">#{idx + 1}</span>
-                  <Avatar name={hero.name} color={hero.avatarColor} size="xs" />
-                  <span className="font-medium text-[#1F2421] truncate flex-1">{hero.name}</span>
-                  <span className="font-mono-code font-semibold text-[#2F5D46]">
-                    {hero.talents}
-                  </span>
+      {/* Editorial Upcoming Events Strip */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="micro-label">Upcoming</span>
+          <button
+            onClick={() => onNavigate('gatherings')}
+            className="text-xs font-medium text-[#6E7178] hover:text-[#111315] cursor-pointer"
+          >
+            All ({state.events.length}) →
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {state.events.slice(0, 3).map((evt) => {
+            const going = evt.rsvps
+              .map((r) => memberMap.get(r.memberId))
+              .filter((m): m is Member => Boolean(m));
+            return (
+              <button
+                key={evt.id}
+                onClick={() => onNavigate(evt.giftExchange ? 'exchange' : 'gatherings', evt.id)}
+                className="min-card min-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-code text-[11px] text-[#6E7178] inline-flex items-center gap-1">
+                      <Calendar className="w-3 h-3" /> {evt.date}
+                    </span>
+                    {evt.hostUnion && evt.hostUnion !== 'ALL' ? (
+                      <UnionBadge union={evt.hostUnion} size="xs" />
+                    ) : (
+                      <span className="text-[10px] font-semibold text-[#1F4B38]">Joint PU</span>
+                    )}
+                  </div>
+                  <h3 className="text-sm font-bold text-[#111315] line-clamp-2 leading-snug">
+                    {evt.title}
+                  </h3>
                 </div>
-              ))}
-            </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-black/[0.04]">
+                  <AvatarStack members={going} max={4} size="xs" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#8A8E96]" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Daily Manna Modal (keeps home ultra-clean) */}
+      <Modal
+        isOpen={verseOpen}
+        onClose={() => setVerseOpen(false)}
+        title="Daily Manna"
+        subtitle={state.church.dailyVerse.reference}
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-base text-[#111315] leading-relaxed font-medium">
+            “{state.church.dailyVerse.text}”
+          </p>
+          <div className="text-xs font-mono-code text-[#C68728] font-semibold">
+            — {state.church.dailyVerse.reference}
           </div>
         </div>
-      </div>
+      </Modal>
+
+      {/* Sub-Union Quick Inspector Modal */}
+      <Modal
+        isOpen={Boolean(modalUnionData)}
+        onClose={() => setSelectedUnionModal(null)}
+        title={modalUnionData ? `${modalUnionData.meta.name} — ${modalUnionData.meta.fullName}` : ''}
+        subtitle={modalUnionData?.meta.colorSummary}
+        size="md"
+      >
+        {modalUnionData && (
+          <div className="space-y-5">
+            <div
+              className="p-4 rounded-2xl border flex items-center justify-between"
+              style={{
+                backgroundColor: SUB_UNIONS[modalUnionData.meta.id].softBg,
+                borderColor: SUB_UNIONS[modalUnionData.meta.id].border,
+              }}
+            >
+              <UnionBadge union={modalUnionData.meta.id} size="md" showSwatches />
+              <div className="text-right">
+                <div className="text-lg font-bold font-mono-code text-[#111315]">
+                  {modalUnionData.totalTalents}
+                </div>
+                <div className="text-[11px] text-[#6E7178]">Total Talents</div>
+              </div>
+            </div>
+
+            {modalUnionData.president && (
+              <div className="space-y-2">
+                <div className="micro-label">Sub-Union President</div>
+                <div className="p-3.5 rounded-2xl bg-[#F7F6F2] flex items-center gap-3">
+                  <Avatar
+                    name={modalUnionData.president.name}
+                    color={modalUnionData.president.avatarColor}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#111315] truncate">
+                      {modalUnionData.president.name}
+                    </div>
+                    <div className="text-xs text-[#6E7178] truncate">
+                      {modalUnionData.president.centralRole || modalUnionData.president.unionRole}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="micro-label">Members ({modalUnionData.members.length})</div>
+              <div className="space-y-1.5">
+                {modalUnionData.members.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F7F6F2]/70 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Avatar name={m.name} color={m.avatarColor} size="xs" />
+                      <span className="font-semibold text-[#111315] truncate">{m.name}</span>
+                    </div>
+                    <span className="text-[#6E7178] shrink-0">
+                      {m.unionRole !== 'Member' ? m.unionRole : m.group}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                setSelectedUnionModal(null);
+                onNavigate('community');
+              }}
+              className="w-full py-2.5 rounded-full bg-[#111315] text-white text-xs font-semibold cursor-pointer"
+            >
+              Open Full Council &amp; Directory
+            </button>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

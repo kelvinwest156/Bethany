@@ -23,25 +23,25 @@ export const UnionBadge: React.FC<UnionBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center font-bold rounded-full shrink-0 tracking-wide ${sizeClass}`}
+      className={`inline-flex items-center font-semibold rounded-full shrink-0 tracking-tight ${sizeClass}`}
       style={{
         backgroundColor: meta.badgeBg,
         color: meta.badgeText,
         boxShadow: `inset 0 0 0 1px ${meta.badgeRing}`,
       }}
-      title={`${meta.name} — ${meta.fullName} (${meta.colorSummary})`}
+      title={`${meta.name} · ${meta.fullName}`}
     >
       <span
-        className="w-2 h-2 rounded-full shrink-0"
+        className="w-1.5 h-1.5 rounded-full shrink-0"
         style={{
           backgroundColor: meta.secondary,
-          border: meta.secondary === '#FFFFFF' ? '1px solid rgba(0,0,0,0.18)' : 'none',
+          border: meta.secondary === '#FFFFFF' ? '1px solid rgba(0,0,0,0.16)' : 'none',
         }}
       />
       <span>{meta.name}</span>
       {showSwatches && meta.tertiary && (
         <span
-          className="w-2 h-2 rounded-full shrink-0 border border-black/15"
+          className="w-1.5 h-1.5 rounded-full shrink-0 border border-black/15"
           style={{ backgroundColor: meta.tertiary }}
         />
       )}

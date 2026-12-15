@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  MessageCircleHeart,
-  Users,
   Send,
   Sparkles,
   BookOpen,
@@ -12,12 +9,12 @@ import {
   Plus,
   X,
   Crown,
-  Building2,
   Edit3,
+  MessageSquare,
 } from 'lucide-react';
 import type { AppState, CommunityChannel, Member, PostType, SubUnionId } from '../types';
 import { api } from '../api';
-import { CHARACTER_BADGES, FELLOWSHIP_GROUPS, getBiblicalRank } from '../data/bibleContent';
+import { CHARACTER_BADGES, getBiblicalRank } from '../data/bibleContent';
 import {
   CENTRAL_EXEC_ROLES,
   SUB_UNION_LIST,
@@ -26,6 +23,7 @@ import {
 import { Avatar } from './Avatar';
 import { UnionBadge } from './UnionBadge';
 import { PinPromptModal } from './PinPromptModal';
+import { Modal } from './Modal';
 
 interface UpperRoomViewProps {
   state: AppState;
@@ -36,25 +34,19 @@ interface UpperRoomViewProps {
   onToast: (msg: string) => void;
 }
 
-const CHANNELS: {
-  id: 'all' | CommunityChannel;
-  name: string;
-  emoji: string;
-  desc: string;
-}[] = [
-  { id: 'all', name: 'All Rooms', emoji: '✨', desc: 'Everything happening across Bethany' },
-  { id: 'upper-room', name: 'The Upper Room', emoji: '🏡', desc: 'General vibes, recaps & polls' },
-  { id: 'mount-olive', name: 'Mount Olive Prayer', emoji: '🫒', desc: 'Prayer requests & standing in faith' },
-  { id: 'joppa-market', name: 'Joppa Market', emoji: '🎁', desc: 'Gift exchange buzz & event tips' },
-  { id: 'galilee-lounge', name: 'Galilee Lounge', emoji: '🎮', desc: 'Games, banter & Emmaus stories' },
+const CHANNELS: { id: 'all' | CommunityChannel; name: string; emoji: string }[] = [
+  { id: 'all', name: 'All', emoji: '✨' },
+  { id: 'upper-room', name: 'Upper Room', emoji: '🏡' },
+  { id: 'mount-olive', name: 'Prayer Wall', emoji: '🫒' },
+  { id: 'joppa-market', name: 'Market', emoji: '🎁' },
+  { id: 'galilee-lounge', name: 'Lounge', emoji: '🎮' },
 ];
 
 const POST_TYPES: { id: PostType; label: string; emoji: string; defaultChannel: CommunityChannel }[] = [
-  { id: 'update', label: 'Fellowship Update', emoji: '💬', defaultChannel: 'upper-room' },
-  { id: 'prayer', label: 'Prayer Request', emoji: '🙏', defaultChannel: 'mount-olive' },
-  { id: 'testimony', label: 'Testimony / Praise', emoji: '🙌', defaultChannel: 'upper-room' },
-  { id: 'shoutout', label: 'Appreciation', emoji: '💛', defaultChannel: 'upper-room' },
-  { id: 'poll', label: 'Church Poll', emoji: '📊', defaultChannel: 'upper-room' },
+  { id: 'update', label: 'Update', emoji: '💬', defaultChannel: 'upper-room' },
+  { id: 'prayer', label: 'Prayer', emoji: '🙏', defaultChannel: 'mount-olive' },
+  { id: 'testimony', label: 'Praise', emoji: '🙌', defaultChannel: 'upper-room' },
+  { id: 'poll', label: 'Poll', emoji: '📊', defaultChannel: 'upper-room' },
 ];
 
 export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
@@ -68,7 +60,8 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
   const [section, setSection] = useState<'feed' | 'unions' | 'directory'>('feed');
   const [activeChannel, setActiveChannel] = useState<'all' | CommunityChannel>('all');
 
-  // Composer state
+  // Compose modal
+  const [composeOpen, setComposeOpen] = useState(false);
   const [postType, setPostType] = useState<PostType>('update');
   const [postChannel, setPostChannel] = useState<CommunityChannel>('upper-room');
   const [title, setTitle] = useState('');
@@ -77,21 +70,25 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
   const [busy, setBusy] = useState(false);
 
+  // Expanded comments per post (keeps feed super minimal!)
+  const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
 
-  // Directory filters & Barnabas Boost modal
+  // Directory & Modals
   const [dirSearch, setDirSearch] = useState('');
   const [dirUnion, setDirUnion] = useState<'ALL' | SubUnionId>('ALL');
-  const [dirGroup, setDirGroup] = useState('All Groups');
+  const [profileModalMember, setProfileModalMember] = useState<Member | null>(null);
   const [boostTarget, setBoostTarget] = useState<Member | null>(null);
   const [boostMsg, setBoostMsg] = useState('');
 
-  // Leadership Role Editor modal (Steward)
+  // Leadership editor
   const [editLeaderMember, setEditLeaderMember] = useState<Member | null>(null);
   const [editUnion, setEditUnion] = useState<SubUnionId>('GHAMSU');
   const [editUnionRole, setEditUnionRole] = useState('Member');
   const [editCentralRole, setEditCentralRole] = useState('');
   const [pendingRoleSavePin, setPendingRoleSavePin] = useState(false);
+
+  const memberMap = new Map(state.members.map((m) => [m.id, m]));
 
   const filteredPosts =
     activeChannel === 'all'
@@ -102,24 +99,21 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
     const matchUnion = dirUnion === 'ALL' || m.union === dirUnion;
     const matchSearch =
       m.name.toLowerCase().includes(dirSearch.toLowerCase()) ||
-      m.bio.toLowerCase().includes(dirSearch.toLowerCase()) ||
-      m.favoriteVerse.toLowerCase().includes(dirSearch.toLowerCase()) ||
+      m.group.toLowerCase().includes(dirSearch.toLowerCase()) ||
       (m.centralRole || '').toLowerCase().includes(dirSearch.toLowerCase()) ||
       (m.unionRole || '').toLowerCase().includes(dirSearch.toLowerCase());
-    const matchGroup = dirGroup === 'All Groups' || m.group === dirGroup;
-    return matchUnion && matchSearch && matchGroup;
+    return matchUnion && matchSearch;
   });
 
-  // Central PU Executive Council members
   const centralCouncil = state.members
     .filter((m) => Boolean(m.centralRole && m.centralRole.trim()))
     .sort((a, b) => {
-      const rank = (role: string) => {
-        const r = role.toLowerCase();
-        if (r === 'pu president') return 0;
-        if (r.includes('vice')) return 1;
-        if (r.includes('general secretary')) return 2;
-        if (r.includes('organizing')) return 3;
+      const rank = (r: string) => {
+        const s = r.toLowerCase();
+        if (s === 'pu president') return 0;
+        if (s.includes('vice')) return 1;
+        if (s.includes('general secretary')) return 2;
+        if (s.includes('organizing')) return 3;
         return 4;
       };
       return rank(a.centralRole) - rank(b.centralRole);
@@ -144,33 +138,12 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
       });
       onUnlockOrganizer(pin);
       onStateUpdate(res.state);
-      onToast(`Updated leadership & union structure for ${editLeaderMember.name}!`);
+      onToast(`Updated role for ${editLeaderMember.name}.`);
       setEditLeaderMember(null);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not update role.');
     } finally {
       setBusy(false);
-    }
-  }
-
-  function handleLeaderFormSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (organizerPin) {
-      saveLeaderRole(organizerPin);
-    } else {
-      setPendingRoleSavePin(true);
-    }
-  }
-
-  function handlePickPostType(t: PostType) {
-    setPostType(t);
-    const meta = POST_TYPES.find((x) => x.id === t);
-    if (meta && t === 'prayer') {
-      setPostChannel('mount-olive');
-    } else if (activeChannel !== 'all') {
-      setPostChannel(activeChannel);
-    } else if (meta) {
-      setPostChannel(meta.defaultChannel);
     }
   }
 
@@ -193,9 +166,10 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
       setContent('');
       setVerse('');
       setPollOptions(['', '']);
-      onToast('Shared in Bethany Community! (+15 Talents & +5 Stones for Nehemiah’s Wall)');
+      setComposeOpen(false);
+      onToast('Shared! (+15 Talents)');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not publish post.');
+      onToast(err instanceof Error ? err.message : 'Could not publish.');
     } finally {
       setBusy(false);
     }
@@ -205,8 +179,8 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
     try {
       const res = await api.reactPost(postId, currentMember.id, reaction);
       onStateUpdate(res.state);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Reaction failed.');
+    } catch {
+      // ignore
     }
   }
 
@@ -214,9 +188,8 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
     try {
       const res = await api.votePoll(postId, currentMember.id, optionId);
       onStateUpdate(res.state);
-      onToast('Vote counted!');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not vote.');
+    } catch {
+      // ignore
     }
   }
 
@@ -228,8 +201,8 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
       const res = await api.commentPost(postId, currentMember.id, text);
       onStateUpdate(res.state);
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not post comment.');
+    } catch {
+      // ignore
     }
   }
 
@@ -240,7 +213,7 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
     try {
       const res = await api.sendBoost(boostTarget.id, currentMember.id, boostMsg.trim());
       onStateUpdate(res.state);
-      onToast(`Sent a Barnabas Boost to ${boostTarget.name}! (+10 Talents & Barnabas’s Heart badge)`);
+      onToast(`Sent Barnabas Boost to ${boostTarget.name}!`);
       setBoostTarget(null);
       setBoostMsg('');
     } catch (err) {
@@ -250,63 +223,57 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
     }
   }
 
-  const memberMap = new Map(state.members.map((m) => [m.id, m]));
-
   return (
-    <div className="space-y-6 animate-pop-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-7 animate-enter">
+      {/* Clean Header + Minimal Segmented Control */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#1F2421]">
-            The Upper Room — {state.church.name}
-          </h1>
-          <p className="text-sm text-[#59615C] mt-0.5">
-            Fellowship feed, campus union structure (GHAMSU, EPSU, ZISAM &amp; Associates), and directory.
-          </p>
+          <span className="micro-label">The Upper Room</span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#111315] mt-0.5">Community</h1>
         </div>
 
-        <div className="inline-flex bg-[#F3EDE2] p-1 rounded-xl self-start overflow-x-auto max-w-full">
-          <button
-            onClick={() => setSection('feed')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              section === 'feed' ? 'bg-white text-[#2F5D46] shadow-xs' : 'text-[#59615C]'
-            }`}
-          >
-            <MessageCircleHeart className="w-4 h-4" />
-            Feed
-          </button>
-          <button
-            onClick={() => setSection('unions')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              section === 'unions' ? 'bg-white text-[#2F5D46] shadow-xs' : 'text-[#59615C]'
-            }`}
-          >
-            <Building2 className="w-4 h-4" />
-            Unions &amp; Leaders
-          </button>
-          <button
-            onClick={() => setSection('directory')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              section === 'directory' ? 'bg-white text-[#2F5D46] shadow-xs' : 'text-[#59615C]'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Directory ({state.members.length})
-          </button>
+        <div className="inline-flex bg-white border border-black/[0.06] p-1 rounded-full self-start">
+          {(
+            [
+              { id: 'feed', label: 'Feed' },
+              { id: 'unions', label: 'Unions' },
+              { id: 'directory', label: `Members (${state.members.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setSection(tab.id)}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                section === tab.id ? 'bg-[#111315] text-white' : 'text-[#6E7178] hover:text-[#111315]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* SECTION 1: FELLOWSHIP FEED */}
+      {/* SECTION 1: EDITORIAL MINIMAL FEED */}
       {section === 'feed' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
-          {/* Mobile Horizontal Biblical Rooms Strip */}
-          <div className="lg:hidden flex overflow-x-auto no-scrollbar gap-2 pb-1 -mx-1 px-1">
+        <div className="max-w-2xl mx-auto space-y-5">
+          {/* Compact 1-Line Compose Trigger (Opens Clean Modal!) */}
+          <button
+            onClick={() => setComposeOpen(true)}
+            className="w-full min-card p-3.5 px-4 flex items-center gap-3 text-left hover:border-black/[0.14] transition cursor-pointer"
+          >
+            <Avatar name={currentMember.name} color={currentMember.avatarColor} size="sm" />
+            <span className="text-sm text-[#8A8E96] flex-1 truncate">
+              Share a note, prayer, or poll…
+            </span>
+            <span className="px-3.5 py-1.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+              <Plus className="w-3.5 h-3.5" /> Post
+            </span>
+          </button>
+
+          {/* Compact Single-Row Room Pills */}
+          <div className="flex overflow-x-auto no-scrollbar gap-1.5 pb-1">
             {CHANNELS.map((ch) => {
               const active = activeChannel === ch.id;
-              const count =
-                ch.id === 'all'
-                  ? state.posts.length
-                  : state.posts.filter((p) => p.channel === ch.id).length;
               return (
                 <button
                   key={ch.id}
@@ -314,305 +281,121 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
                     setActiveChannel(ch.id);
                     if (ch.id !== 'all') setPostChannel(ch.id);
                   }}
-                  className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
                     active
-                      ? 'bg-[#2F5D46] text-white border-[#2F5D46]'
-                      : 'bg-white border-[#E7DFD2] text-[#1F2421]'
+                      ? 'bg-[#111315] text-white'
+                      : 'bg-white border border-black/[0.06] text-[#6E7178]'
                   }`}
                 >
                   <span>{ch.emoji}</span>
                   <span>{ch.name}</span>
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#F3EDE2] text-[#59615C]'
-                    }`}
-                  >
-                    {count}
-                  </span>
                 </button>
               );
             })}
           </div>
 
-          {/* Desktop Left Channels Sidebar */}
-          <aside className="hidden lg:block lg:col-span-3 space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#848C87] px-2 mb-1">
-              Biblical Fellowship Rooms
-            </div>
-            {CHANNELS.map((ch) => {
-              const active = activeChannel === ch.id;
-              const count =
-                ch.id === 'all'
-                  ? state.posts.length
-                  : state.posts.filter((p) => p.channel === ch.id).length;
+          {/* Posts */}
+          <div className="space-y-4">
+            {filteredPosts.map((post) => {
+              const isPrayer = post.type === 'prayer' || post.channel === 'mount-olive';
+              const iAmPraying = post.prayingIds.includes(currentMember.id);
+              const totalVotes = post.pollOptions
+                ? post.pollOptions.reduce((sum, o) => sum + o.votes.length, 0)
+                : 0;
+              const authorUnion = post.authorUnion || memberMap.get(post.authorId)?.union;
+              const repliesOpen = Boolean(openComments[post.id]);
+
               return (
-                <button
-                  key={ch.id}
-                  onClick={() => {
-                    setActiveChannel(ch.id);
-                    if (ch.id !== 'all') setPostChannel(ch.id);
-                  }}
-                  className={`w-full text-left p-3 rounded-2xl border cursor-pointer ${
-                    active
-                      ? 'bg-[#2F5D46] text-white border-[#2F5D46] shadow-xs'
-                      : 'bg-white border-[#E7DFD2] text-[#1F2421] hover:border-[#D4C4AB]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold flex items-center gap-1.5">
-                      <span>{ch.emoji}</span>
-                      {ch.name}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        active ? 'bg-white/20 text-white' : 'bg-[#F3EDE2] text-[#59615C]'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  </div>
-                  <p className={`text-[11px] mt-1 ${active ? 'text-white/80' : 'text-[#6B746E]'}`}>
-                    {ch.desc}
-                  </p>
-                </button>
-              );
-            })}
-          </aside>
-
-          {/* Main Composer & Posts Stream */}
-          <div className="lg:col-span-9 space-y-5">
-            {/* Composer Card */}
-            <form onSubmit={handlePublishPost} className="bethany-card p-5 space-y-3.5">
-              <div className="flex flex-wrap gap-1.5">
-                {POST_TYPES.map((t) => (
-                  <button
-                    type="button"
-                    key={t.id}
-                    onClick={() => handlePickPostType(t.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                      postType === t.id
-                        ? 'bg-[#E8F1EC] text-[#2F5D46] border border-[#2F5D46]/30'
-                        : 'bg-[#FAF7F2] text-[#59615C] hover:bg-[#F3EDE2]'
-                    }`}
-                  >
-                    {t.emoji} {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={
-                    postType === 'prayer'
-                      ? 'Prayer title (e.g., Praying for exam peace!)'
-                      : postType === 'poll'
-                        ? 'Poll question (e.g., Next joint fellowship theme?)'
-                        : 'Optional headline...'
-                  }
-                  className="sm:col-span-2 px-3.5 py-2 bg-[#FAF7F2] border border-[#E7DFD2] rounded-xl text-xs focus:bg-white focus:outline-none focus:border-[#2F5D46]"
-                />
-                <select
-                  value={postChannel}
-                  onChange={(e) => setPostChannel(e.target.value as CommunityChannel)}
-                  className="px-3 py-2 bg-[#FAF7F2] border border-[#E7DFD2] rounded-xl text-xs"
-                >
-                  {CHANNELS.filter((c) => c.id !== 'all').map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.emoji} {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <textarea
-                rows={2}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder={`Share an update, encouragement, or prayer as ${currentMember.name} (${currentMember.union})...`}
-                className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#E7DFD2] rounded-xl text-sm focus:bg-white focus:outline-none focus:border-[#2F5D46]"
-              />
-
-              {/* Dynamic Poll Options */}
-              {postType === 'poll' && (
-                <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E7DFD2] space-y-2">
-                  <div className="text-xs font-semibold text-[#2F5D46] flex items-center gap-1.5">
-                    <BarChart3 className="w-3.5 h-3.5" /> Poll Choices
-                  </div>
-                  {pollOptions.map((opt, idx) => (
-                    <div key={idx} className="flex gap-2">
-                      <input
-                        type="text"
-                        value={opt}
-                        onChange={(e) =>
-                          setPollOptions((prev) =>
-                            prev.map((v, i) => (i === idx ? e.target.value : v))
-                          )
-                        }
-                        placeholder={`Option ${idx + 1}`}
-                        className="flex-1 px-3 py-1.5 bg-white border border-[#E7DFD2] rounded-lg text-xs"
-                      />
-                      {pollOptions.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPollOptions((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="p-1.5 text-[#848C87] hover:text-[#A8472B] cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {pollOptions.length < 5 && (
-                    <button
-                      type="button"
-                      onClick={() => setPollOptions((prev) => [...prev, ''])}
-                      className="text-xs font-semibold text-[#2F5D46] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Option
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-                  <BookOpen className="w-4 h-4 text-[#C98A2B] shrink-0" />
-                  <input
-                    type="text"
-                    value={verse}
-                    onChange={(e) => setVerse(e.target.value)}
-                    placeholder="Optional Scripture tag (e.g., Psalm 133:1)"
-                    className="flex-1 px-3 py-1.5 bg-white border border-[#E7DFD2] rounded-xl text-xs"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy || !content.trim()}
-                  className="px-5 py-2.5 rounded-xl bg-[#2F5D46] hover:bg-[#234735] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Share to Room
-                </button>
-              </div>
-            </form>
-
-            {/* Posts List */}
-            <div className="space-y-4">
-              {filteredPosts.map((post) => {
-                const isPrayer = post.type === 'prayer' || post.channel === 'mount-olive';
-                const iAmPraying = post.prayingIds.includes(currentMember.id);
-                const totalVotes = post.pollOptions
-                  ? post.pollOptions.reduce((sum, o) => sum + o.votes.length, 0)
-                  : 0;
-                const channelMeta = CHANNELS.find((c) => c.id === post.channel);
-                const authorUnion = post.authorUnion || memberMap.get(post.authorId)?.union;
-
-                return (
-                  <article key={post.id} className="bethany-card p-5 space-y-3.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Avatar name={post.authorName} color={post.authorColor} size="sm" />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold text-[#1F2421] truncate">
-                              {post.authorName}
-                            </span>
-                            {authorUnion && <UnionBadge union={authorUnion} size="xs" />}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11px] text-[#848C87] mt-0.5">
-                            <span>
-                              {channelMeta?.emoji} {channelMeta?.name}
-                            </span>
-                            <span>·</span>
-                            <span>{new Date(post.createdAt).toLocaleDateString()}</span>
-                          </div>
+                <article key={post.id} className="min-card p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Avatar name={post.authorName} color={post.authorColor} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-semibold text-[#111315] truncate">
+                            {post.authorName}
+                          </span>
+                          {authorUnion && <UnionBadge union={authorUnion} size="xs" />}
+                        </div>
+                        <div className="text-[11px] text-[#8A8E96]">
+                          {new Date(post.createdAt).toLocaleDateString()}
                         </div>
                       </div>
-
-                      {post.verse && (
-                        <span className="px-2.5 py-1 rounded-full bg-[#FDF4E3] text-[#9B6514] text-[11px] font-semibold font-mono-code shrink-0">
-                          📖 {post.verse}
-                        </span>
-                      )}
                     </div>
 
+                    {post.verse && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F7F6F2] text-[#6E7178] text-[11px] font-mono-code font-medium shrink-0">
+                        {post.verse}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
                     {post.title && (
-                      <h3 className="text-base sm:text-lg font-bold text-[#1F2421] leading-snug">
+                      <h3 className="text-base font-bold text-[#111315] leading-snug">
                         {post.title}
                       </h3>
                     )}
-
-                    <p className="text-sm text-[#323A35] leading-relaxed whitespace-pre-line">
+                    <p className="text-sm text-[#3F3F46] leading-relaxed whitespace-pre-line">
                       {post.content}
                     </p>
+                  </div>
 
-                    {/* Live Poll */}
-                    {post.pollOptions && post.pollOptions.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        {post.pollOptions.map((opt) => {
-                          const voted = opt.votes.includes(currentMember.id);
-                          const pct = totalVotes
-                            ? Math.round((opt.votes.length / totalVotes) * 100)
-                            : 0;
-                          return (
-                            <button
-                              key={opt.id}
-                              onClick={() => handleVote(post.id, opt.id)}
-                              className={`w-full text-left p-3 rounded-xl border relative overflow-hidden transition cursor-pointer ${
-                                voted
-                                  ? 'border-[#2F5D46] bg-[#E8F1EC]/40'
-                                  : 'border-[#E7DFD2] bg-[#FAF7F2] hover:border-[#C8B9A0]'
-                              }`}
-                            >
-                              <div
-                                className="absolute inset-y-0 left-0 bg-[#2F5D46]/12 transition-all duration-500"
-                                style={{ width: `${pct}%` }}
-                              />
-                              <div className="relative flex items-center justify-between text-xs font-semibold">
-                                <span className="text-[#1F2421]">
-                                  {voted && '✓ '}
-                                  {opt.text}
-                                </span>
-                                <span className="text-[#59615C] font-mono-code">
-                                  {opt.votes.length} ({pct}%)
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                        <div className="text-[11px] text-[#848C87]">
-                          {totalVotes} total vote{totalVotes === 1 ? '' : 's'} · Tap any option to
-                          vote or switch
-                        </div>
-                      </div>
-                    )}
+                  {/* Minimal Poll */}
+                  {post.pollOptions && post.pollOptions.length > 0 && (
+                    <div className="space-y-2">
+                      {post.pollOptions.map((opt) => {
+                        const voted = opt.votes.includes(currentMember.id);
+                        const pct = totalVotes
+                          ? Math.round((opt.votes.length / totalVotes) * 100)
+                          : 0;
+                        return (
+                          <button
+                            key={opt.id}
+                            onClick={() => handleVote(post.id, opt.id)}
+                            className={`w-full text-left px-4 py-2.5 rounded-2xl border relative overflow-hidden transition cursor-pointer ${
+                              voted ? 'border-[#111315]' : 'border-black/[0.06] bg-[#F7F6F2]'
+                            }`}
+                          >
+                            <div
+                              className="absolute inset-y-0 left-0 bg-black/[0.06] transition-all duration-500"
+                              style={{ width: `${pct}%` }}
+                            />
+                            <div className="relative flex items-center justify-between text-xs font-semibold">
+                              <span>
+                                {voted && '✓ '}
+                                {opt.text}
+                              </span>
+                              <span className="font-mono-code text-[#6E7178]">{pct}%</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                    {/* Prayer Counter + Reactions Bar */}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#F3EDE2]">
+                  {/* Minimal Action Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-black/[0.05]">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {isPrayer && (
                         <button
                           onClick={() => handleReact(post.id, 'pray')}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                             iAmPraying
-                              ? 'bg-[#2F5D46] text-white shadow-xs'
-                              : 'bg-[#E8F1EC] text-[#234735] hover:bg-[#D7E7DE]'
+                              ? 'bg-[#1F4B38] text-white'
+                              : 'bg-[#E8F1EC] text-[#1F4B38]'
                           }`}
                         >
-                          🙏 {iAmPraying ? 'Praying!' : 'I’m Praying'} ({post.prayingIds.length})
+                          🙏 {iAmPraying ? 'Praying' : 'Pray'} · {post.prayingIds.length}
                         </button>
                       )}
 
                       {(
                         [
-                          { key: 'amen', emoji: '🙏', label: 'Amen' },
-                          { key: 'love', emoji: '❤️', label: 'Love' },
-                          { key: 'joy', emoji: '😂', label: 'Joy' },
-                          { key: 'fire', emoji: '🔥', label: 'Fire' },
+                          { key: 'amen', emoji: '🙏' },
+                          { key: 'love', emoji: '❤️' },
+                          { key: 'joy', emoji: '😂' },
+                          { key: 'fire', emoji: '🔥' },
                         ] as const
                       ).map((r) => {
                         const list = post.reactions[r.key] || [];
@@ -621,288 +404,234 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
                           <button
                             key={r.key}
                             onClick={() => handleReact(post.id, r.key)}
-                            className={`px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1 transition cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer ${
                               active
-                                ? 'bg-[#FDF4E3] border border-[#E2BA6F] text-[#8E5B13]'
-                                : 'bg-[#FAF7F2] border border-[#EFE8DC] text-[#59615C] hover:bg-[#F3EDE2]'
+                                ? 'bg-[#111315] text-white'
+                                : 'bg-[#F7F6F2] text-[#52525B] hover:bg-[#EFECE6]'
                             }`}
                           >
                             <span>{r.emoji}</span>
-                            <span>{r.label}</span>
                             {list.length > 0 && (
-                              <span className="font-mono-code font-bold">{list.length}</span>
+                              <span className="font-mono-code text-[11px]">{list.length}</span>
                             )}
                           </button>
                         );
                       })}
                     </div>
 
-                    {/* Comments */}
-                    <div className="space-y-2 pt-1">
+                    <button
+                      onClick={() =>
+                        setOpenComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                      }
+                      className="text-xs font-medium text-[#6E7178] hover:text-[#111315] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {post.comments.length > 0 ? post.comments.length : 'Reply'}
+                    </button>
+                  </div>
+
+                  {/* Collapsible Comments */}
+                  {repliesOpen && (
+                    <div className="space-y-2.5 pt-2 animate-enter">
                       {post.comments.map((c) => (
-                        <div
-                          key={c.id}
-                          className="px-3.5 py-2 rounded-xl bg-[#FAF7F2] text-xs text-[#323A35]"
-                        >
-                          <span className="font-semibold text-[#1F2421] mr-1.5">
-                            {c.authorName}:
+                        <div key={c.id} className="px-3.5 py-2.5 rounded-2xl bg-[#F7F6F2] text-xs">
+                          <span className="font-semibold text-[#111315] mr-1.5">
+                            {c.authorName}
                           </span>
-                          {c.text}
+                          <span className="text-[#3F3F46]">{c.text}</span>
                         </div>
                       ))}
 
-                      <form
-                        onSubmit={(e) => handleComment(e, post.id)}
-                        className="flex gap-2 pt-1"
-                      >
+                      <form onSubmit={(e) => handleComment(e, post.id)} className="flex gap-2">
                         <input
                           type="text"
                           value={commentDrafts[post.id] || ''}
                           onChange={(e) =>
                             setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
                           }
-                          placeholder="Add an encouraging reply..."
-                          className="flex-1 px-3 py-2 bg-[#FAF7F2] focus:bg-white border border-[#EFE8DC] focus:border-[#2F5D46] rounded-xl text-xs focus:outline-none"
+                          placeholder="Write a reply…"
+                          className="flex-1 px-4 py-2 bg-[#F7F6F2] rounded-full text-xs focus:outline-none"
                         />
                         <button
                           type="submit"
                           disabled={!(commentDrafts[post.id] || '').trim()}
-                          className="px-3 py-2 rounded-xl bg-[#F3EDE2] hover:bg-[#E7DFD2] text-[#2F5D46] text-xs font-semibold cursor-pointer disabled:opacity-40"
+                          className="px-3.5 py-2 rounded-full bg-[#111315] text-white text-xs font-semibold cursor-pointer disabled:opacity-35"
                         >
-                          Reply
+                          Send
                         </button>
                       </form>
                     </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SECTION 2: PROTESTANT UNION COMMUNITY LEADERSHIP & 4 SUB-UNIONS STRUCTURE */}
-      {section === 'unions' && (
-        <div className="space-y-6 animate-pop-in">
-          {/* Top Oversight Card: Central Protestant Union Executive Council */}
-          <div className="sunlit-hero rounded-3xl p-5 sm:p-7 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#9B6514]">
-                  <Crown className="w-4 h-4" /> Central Campus Oversight Structure
-                </div>
-                <h2 className="text-xl sm:text-2xl font-bold text-[#1F2421] mt-1">
-                  {state.church.name} — Central Executive Council
-                </h2>
-                <p className="text-xs sm:text-sm text-[#59615C] mt-0.5">
-                  The central Protestant Union leadership headed by the PU President oversees and unites
-                  GHAMSU, EPSU, ZISAM &amp; Associates across campus.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {centralCouncil.map((leader) => {
-                const isOverallPresident = leader.centralRole.toLowerCase() === 'pu president';
-                return (
-                  <div
-                    key={leader.id}
-                    className={`p-4 rounded-2xl border flex items-start gap-3 ${
-                      isOverallPresident
-                        ? 'bg-white border-[#C98A2B] ring-2 ring-[#C98A2B]/20 shadow-sm'
-                        : 'bg-white/90 border-[#E7DFD2]'
-                    }`}
-                  >
-                    <Avatar name={leader.name} color={leader.avatarColor} size="md" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span
-                          className={`text-[11px] font-bold uppercase tracking-wide ${
-                            isOverallPresident ? 'text-[#9B6514]' : 'text-[#2F5D46]'
-                          }`}
-                        >
-                          {isOverallPresident ? '👑 ' : ''}
-                          {leader.centralRole}
-                        </span>
-                        <button
-                          onClick={() => openRoleEditor(leader)}
-                          className="p-1 rounded-lg text-[#848C87] hover:text-[#2F5D46] hover:bg-[#F3EDE2] cursor-pointer"
-                          title="Edit leadership role (Steward)"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="font-bold text-sm text-[#1F2421] truncate mt-0.5">
-                        {leader.name}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <UnionBadge union={leader.union} size="xs" />
-                        {leader.unionRole && leader.unionRole !== 'Member' && (
-                          <span className="text-[11px] text-[#6B746E] truncate">
-                            {leader.unionRole}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              {centralCouncil.length === 0 && (
-                <p className="text-xs text-[#6B746E]">
-                  No Central Executive officers assigned yet. Edit any member in the Directory to assign
-                  the PU President and central executives.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* 4 Sub-Unions Structure Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {SUB_UNION_LIST.map((u) => {
-              const members = state.members.filter((m) => m.union === u.id);
-              const president = members.find(
-                (m) =>
-                  (m.unionRole || '').toLowerCase().includes('president') &&
-                  !(m.unionRole || '').toLowerCase().includes('vice')
-              );
-              const execs = members.filter(
-                (m) =>
-                  m.id !== president?.id &&
-                  m.unionRole &&
-                  m.unionRole !== 'Member'
-              );
-              const totalTalents = members.reduce((sum, m) => sum + (m.talents || 0), 0);
-
-              return (
-                <div
-                  key={u.id}
-                  className="rounded-3xl border overflow-hidden shadow-xs flex flex-col justify-between bg-white"
-                  style={{ borderColor: u.border }}
-                >
-                  {/* Official Sub-Union Brand Header Bar */}
-                  <div
-                    className="p-5 border-b space-y-2"
-                    style={{ backgroundColor: u.softBg, borderColor: u.border }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <UnionBadge union={u.id} size="md" showSwatches />
-                      <span className="text-xs font-mono-code font-bold text-[#47504A] bg-white/85 px-2.5 py-1 rounded-full border border-black/8">
-                        {members.length} Members · {totalTalents} Talents
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-bold text-[#1F2421]">{u.fullName}</h3>
-                      <p className="text-xs text-[#59615C] mt-0.5">{u.motto}</p>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] font-medium text-[#59615C]">
-                      <span>Official Colors:</span>
-                      <span className="font-semibold text-[#1F2421]">{u.colorSummary}</span>
-                    </div>
-                  </div>
-
-                  {/* Leadership Roster */}
-                  <div className="p-5 space-y-4 flex-1">
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#848C87] mb-2">
-                        {u.name} President
-                      </div>
-                      {president ? (
-                        <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#EFE8DC] flex items-center gap-3">
-                          <Avatar name={president.name} color={president.avatarColor} size="sm" />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-bold text-sm text-[#1F2421] truncate">
-                              {president.name}
-                            </div>
-                            <div className="text-xs text-[#59615C] truncate">
-                              {president.unionRole}
-                              {president.centralRole ? ` · ${president.centralRole}` : ''}
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => openRoleEditor(president)}
-                            className="p-1.5 rounded-lg text-[#848C87] hover:bg-white hover:text-[#2F5D46] cursor-pointer"
-                            title="Edit role"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs text-[#848C87] italic">No President assigned yet.</div>
-                      )}
-                    </div>
-
-                    {execs.length > 0 && (
-                      <div>
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#848C87] mb-2">
-                          {u.name} Executives &amp; Leaders
-                        </div>
-                        <div className="space-y-2">
-                          {execs.map((ex) => (
-                            <div
-                              key={ex.id}
-                              className="flex items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-[#FAF7F2]"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <Avatar name={ex.name} color={ex.avatarColor} size="xs" />
-                                <span className="font-semibold text-[#1F2421] truncate">
-                                  {ex.name}
-                                </span>
-                              </div>
-                              <span className="text-[#59615C] font-medium shrink-0">
-                                {ex.unionRole}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="px-5 pb-5">
-                    <button
-                      onClick={() => {
-                        setDirUnion(u.id);
-                        setSection('directory');
-                      }}
-                      className="w-full py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer"
-                      style={{
-                        backgroundColor: u.softBg,
-                        borderColor: u.border,
-                        color: u.textOnLight,
-                      }}
-                    >
-                      View All {u.name} Members ({members.length}) →
-                    </button>
-                  </div>
-                </div>
+                  )}
+                </article>
               );
             })}
           </div>
         </div>
       )}
 
-      {/* SECTION 3: FELLOWSHIP DIRECTORY */}
+      {/* SECTION 2: CLEAN LEADERSHIP & 4 SUB-UNIONS */}
+      {section === 'unions' && (
+        <div className="space-y-8 animate-enter">
+          {/* Central Executive Council */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Crown className="w-4 h-4 text-[#C68728]" />
+              <span className="micro-label">{state.church.name} · Central Executive</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {centralCouncil.map((leader) => {
+                const isTop = leader.centralRole.toLowerCase() === 'pu president';
+                return (
+                  <div
+                    key={leader.id}
+                    className={`min-card p-4 flex items-center gap-3 ${
+                      isTop ? 'ring-1 ring-[#C68728]/50' : ''
+                    }`}
+                  >
+                    <Avatar name={leader.name} color={leader.avatarColor} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#92400E] truncate">
+                        {leader.centralRole}
+                      </div>
+                      <div className="text-sm font-bold text-[#111315] truncate">{leader.name}</div>
+                      <div className="mt-1">
+                        <UnionBadge union={leader.union} size="xs" />
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => openRoleEditor(leader)}
+                      className="p-2 rounded-full text-[#8A8E96] hover:bg-[#F7F6F2] hover:text-[#111315] cursor-pointer"
+                      title="Edit role"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4 Sub-Union Cards */}
+          <div className="space-y-3">
+            <span className="micro-label">Sub-Union Structures</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {SUB_UNION_LIST.map((u) => {
+                const members = state.members.filter((m) => m.union === u.id);
+                const president = members.find(
+                  (m) =>
+                    (m.unionRole || '').toLowerCase().includes('president') &&
+                    !(m.unionRole || '').toLowerCase().includes('vice')
+                );
+                const execs = members.filter(
+                  (m) => m.id !== president?.id && m.unionRole && m.unionRole !== 'Member'
+                );
+
+                return (
+                  <div key={u.id} className="min-card overflow-hidden flex flex-col justify-between">
+                    <div
+                      className="px-5 py-4 flex items-center justify-between border-b"
+                      style={{ backgroundColor: u.softBg, borderColor: u.border }}
+                    >
+                      <div className="space-y-1">
+                        <UnionBadge union={u.id} size="md" showSwatches />
+                        <div className="text-xs text-[#52525B] font-medium">{u.fullName}</div>
+                      </div>
+                      <span className="font-mono-code text-xs font-bold text-[#111315]">
+                        {members.length}
+                      </span>
+                    </div>
+
+                    <div className="p-5 space-y-3 flex-1">
+                      {president && (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Avatar
+                              name={president.name}
+                              color={president.avatarColor}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-[#111315] truncate">
+                                {president.name}
+                              </div>
+                              <div className="text-[11px] text-[#6E7178]">President</div>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => openRoleEditor(president)}
+                            className="p-1.5 rounded-full text-[#8A8E96] hover:bg-[#F7F6F2] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      {execs.length > 0 && (
+                        <div className="space-y-1.5 pt-2 border-t border-black/[0.05]">
+                          {execs.map((ex) => (
+                            <div
+                              key={ex.id}
+                              className="flex items-center justify-between text-xs text-[#3F3F46]"
+                            >
+                              <span className="font-medium truncate">{ex.name}</span>
+                              <span className="text-[#8A8E96] shrink-0">{ex.unionRole}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="px-5 pb-4">
+                      <button
+                        onClick={() => {
+                          setDirUnion(u.id);
+                          setSection('directory');
+                        }}
+                        className="w-full py-2 rounded-full bg-[#F7F6F2] hover:bg-[#EFECE6] text-xs font-semibold text-[#111315] cursor-pointer transition"
+                      >
+                        View {u.name} Members →
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: MINIMALIST MEMBER DIRECTORY (Click any card for Profile Modal) */}
       {section === 'directory' && (
-        <div className="space-y-5">
-          {/* Sub-Union Quick Filter Pills */}
-          <div className="flex overflow-x-auto no-scrollbar gap-2 pb-1 -mx-1 px-1">
-            <button
-              onClick={() => setDirUnion('ALL')}
-              className={`px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
-                dirUnion === 'ALL'
-                  ? 'bg-[#2F5D46] text-white'
-                  : 'bg-white border border-[#E7DFD2] text-[#59615C]'
-              }`}
-            >
-              All 4 Unions ({state.members.length})
-            </button>
-            {SUB_UNION_LIST.map((u) => {
-              const count = state.members.filter((m) => m.union === u.id).length;
-              return (
+        <div className="space-y-5 animate-enter">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#8A8E96] absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={dirSearch}
+                onChange={(e) => setDirSearch(e.target.value)}
+                placeholder="Search members…"
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-black/[0.06] rounded-full text-sm focus:outline-none focus:border-[#111315]"
+              />
+            </div>
+
+            <div className="flex overflow-x-auto no-scrollbar gap-1.5 pb-0.5">
+              <button
+                onClick={() => setDirUnion('ALL')}
+                className={`px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
+                  dirUnion === 'ALL'
+                    ? 'bg-[#111315] text-white'
+                    : 'bg-white border border-black/[0.06] text-[#6E7178]'
+                }`}
+              >
+                All
+              </button>
+              {SUB_UNION_LIST.map((u) => (
                 <button
                   key={u.id}
                   onClick={() => setDirUnion(u.id)}
-                  className={`px-3.5 py-2 rounded-full text-xs font-bold shrink-0 cursor-pointer border ${
+                  className={`px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
                     dirUnion === u.id ? 'ring-2 ring-offset-1' : 'opacity-80 hover:opacity-100'
                   }`}
                   style={{
@@ -911,132 +640,34 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
                     borderColor: u.badgeRing,
                   }}
                 >
-                  {u.name} ({count})
+                  {u.name}
                 </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#848C87] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={dirSearch}
-                onChange={(e) => setDirSearch(e.target.value)}
-                placeholder="Search students, roles, verses, or bio..."
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm focus:outline-none focus:border-[#2F5D46]"
-              />
-            </div>
-            <select
-              value={dirGroup}
-              onChange={(e) => setDirGroup(e.target.value)}
-              className="px-4 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm"
-            >
-              <option value="All Groups">All Ministry Wings</option>
-              {FELLOWSHIP_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
               ))}
-            </select>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {filteredMembers.map((m) => {
               const rank = getBiblicalRank(m.talents);
               return (
                 <div
                   key={m.id}
-                  className="bethany-card bethany-card-hover p-5 flex flex-col justify-between space-y-4"
+                  onClick={() => setProfileModalMember(m)}
+                  className="min-card min-card-interactive p-4 flex items-center gap-3.5 cursor-pointer"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-3">
-                      <Avatar name={m.name} color={m.avatarColor} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-1">
-                          <div className="font-bold text-base text-[#1F2421] truncate">
-                            {m.name}
-                          </div>
-                          <button
-                            onClick={() => openRoleEditor(m)}
-                            className="p-1 rounded-lg text-[#848C87] hover:text-[#2F5D46] hover:bg-[#F3EDE2] cursor-pointer shrink-0"
-                            title="Assign Sub-Union or Executive Role"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <UnionBadge union={m.union} size="xs" />
-                          {m.centralRole && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FDF4E3] text-[#9B6514]">
-                              👑 {m.centralRole}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-[#59615C] mt-1">
-                          {m.unionRole !== 'Member' ? `${m.unionRole} · ` : ''}
-                          {m.group}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1.5">
-                          <span
-                            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full text-white"
-                            style={{ backgroundColor: rank.current.color }}
-                          >
-                            {rank.current.name}
-                          </span>
-                          <span className="text-[11px] font-mono-code font-semibold text-[#8E5B13]">
-                            {m.talents} Talents
-                          </span>
-                        </div>
-                      </div>
+                  <Avatar name={m.name} color={m.avatarColor} size="md" />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-sm text-[#111315] truncate">{m.name}</div>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <UnionBadge union={m.union} size="xs" />
+                      <span className="text-[11px] text-[#6E7178] truncate">
+                        {m.centralRole || (m.unionRole !== 'Member' ? m.unionRole : rank.current.name)}
+                      </span>
                     </div>
-
-                    <p className="text-xs text-[#59615C] leading-relaxed">{m.bio}</p>
-
-                    <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#EFE8DC] text-[11px] text-[#47504A] italic">
-                      📖 {m.favoriteVerse}
-                    </div>
-
-                    {m.badges.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {m.badges.map((bId) => {
-                          const badge = CHARACTER_BADGES[bId];
-                          if (!badge) return null;
-                          return (
-                            <span
-                              key={bId}
-                              className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                              style={{ backgroundColor: badge.bg, color: badge.text }}
-                              title={badge.description}
-                            >
-                              {badge.emoji} {badge.title}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {m.boostsReceived && m.boostsReceived.length > 0 && (
-                      <div className="p-2.5 rounded-xl bg-[#E8F1EC]/60 border border-[#C8DED1] text-[11px] text-[#234735]">
-                        <strong>Latest Barnabas Boost</strong> from {m.boostsReceived[0].fromName}: “
-                        {m.boostsReceived[0].message}”
-                      </div>
-                    )}
                   </div>
-
-                  {m.id !== currentMember.id && (
-                    <button
-                      onClick={() => {
-                        setBoostTarget(m);
-                        setBoostMsg('');
-                      }}
-                      className="w-full py-2 px-3 rounded-xl bg-[#FAF7F2] hover:bg-[#E8F1EC] border border-[#E7DFD2] hover:border-[#2F5D46]/40 text-xs font-semibold text-[#2F5D46] flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <HeartHandshake className="w-3.5 h-3.5" />
-                      Send Barnabas Boost 🕊️
-                    </button>
-                  )}
+                  <span className="font-mono-code text-xs font-bold text-[#6E7178] shrink-0">
+                    {m.talents}
+                  </span>
                 </div>
               );
             })}
@@ -1044,169 +675,327 @@ export const UpperRoomView: React.FC<UpperRoomViewProps> = ({
         </div>
       )}
 
-      {/* Barnabas Boost Encouragement Modal (Portaled to document.body) */}
-      {boostTarget &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1F2421]/45 backdrop-blur-xs sm:p-4">
-            <form
-              onSubmit={handleSendBoost}
-              className="bg-[#FFFDF9] border border-[#E7DFD2] rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-md p-6 pb-safe space-y-4 animate-sheet-in"
+      {/* MODAL: NEW POST COMPOSER */}
+      <Modal
+        isOpen={composeOpen}
+        onClose={() => setComposeOpen(false)}
+        title="New Post"
+        subtitle={`Posting as ${currentMember.name} (${currentMember.union})`}
+        size="md"
+      >
+        <form onSubmit={handlePublishPost} className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            {POST_TYPES.map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                onClick={() => {
+                  setPostType(t.id);
+                  if (t.id === 'prayer') setPostChannel('mount-olive');
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                  postType === t.id ? 'bg-[#111315] text-white' : 'bg-[#F7F6F2] text-[#52525B]'
+                }`}
+              >
+                {t.emoji} {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Headline (optional)"
+              className="sm:col-span-2 px-3.5 py-2.5 bg-[#F7F6F2] rounded-xl text-sm focus:outline-none"
+            />
+            <select
+              value={postChannel}
+              onChange={(e) => setPostChannel(e.target.value as CommunityChannel)}
+              className="px-3 py-2.5 bg-[#F7F6F2] rounded-xl text-xs font-medium"
             >
-              <div className="w-10 h-1 rounded-full bg-[#D8CCB8] mx-auto sm:hidden -mt-1" />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Avatar name={boostTarget.name} color={boostTarget.avatarColor} size="sm" />
-                  <div>
-                    <h3 className="text-base font-bold text-[#1F2421]">
-                      Send a Barnabas Boost 🕊️
-                    </h3>
-                    <p className="text-xs text-[#6B746E]">
-                      Encourage {boostTarget.name} ({boostTarget.union})
-                    </p>
-                  </div>
+              {CHANNELS.filter((c) => c.id !== 'all').map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.emoji} {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <textarea
+            rows={3}
+            required
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="Write your message…"
+            className="w-full px-3.5 py-2.5 bg-[#F7F6F2] rounded-2xl text-sm focus:outline-none"
+          />
+
+          {postType === 'poll' && (
+            <div className="space-y-2 p-3.5 rounded-2xl bg-[#F7F6F2]">
+              <div className="text-xs font-semibold flex items-center gap-1.5">
+                <BarChart3 className="w-3.5 h-3.5" /> Poll Options
+              </div>
+              {pollOptions.map((opt, idx) => (
+                <div key={idx} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={opt}
+                    onChange={(e) =>
+                      setPollOptions((prev) =>
+                        prev.map((v, i) => (i === idx ? e.target.value : v))
+                      )
+                    }
+                    placeholder={`Option ${idx + 1}`}
+                    className="flex-1 px-3 py-2 bg-white rounded-xl text-xs"
+                  />
+                  {pollOptions.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1.5 text-[#8A8E96] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
+              ))}
+              {pollOptions.length < 5 && (
                 <button
                   type="button"
-                  onClick={() => setBoostTarget(null)}
-                  className="p-1.5 rounded-full hover:bg-[#F3EDE2] cursor-pointer"
+                  onClick={() => setPollOptions((prev) => [...prev, ''])}
+                  className="text-xs font-semibold text-[#1F4B38] cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  + Add option
                 </button>
-              </div>
+              )}
+            </div>
+          )}
 
-              <textarea
-                rows={3}
-                required
-                value={boostMsg}
-                onChange={(e) => setBoostMsg(e.target.value)}
-                placeholder={`Write a warm thank-you, prayer, or compliment for ${boostTarget.name}...`}
-                className="w-full px-3.5 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm focus:outline-none focus:border-[#2F5D46]"
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-[#C68728] shrink-0" />
+            <input
+              type="text"
+              value={verse}
+              onChange={(e) => setVerse(e.target.value)}
+              placeholder="Verse tag (optional, e.g. Psalm 133:1)"
+              className="flex-1 px-3 py-2 bg-[#F7F6F2] rounded-xl text-xs focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || !content.trim()}
+            className="w-full py-3 rounded-full bg-[#111315] hover:bg-[#27272A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+          >
+            <Send className="w-3.5 h-3.5" /> Publish
+          </button>
+        </form>
+      </Modal>
+
+      {/* MODAL: MEMBER PROFILE SHEET */}
+      <Modal
+        isOpen={Boolean(profileModalMember)}
+        onClose={() => setProfileModalMember(null)}
+        title={profileModalMember?.name}
+        subtitle={
+          profileModalMember
+            ? `${profileModalMember.union} · ${profileModalMember.group}`
+            : ''
+        }
+        size="sm"
+      >
+        {profileModalMember && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3.5">
+              <Avatar
+                name={profileModalMember.name}
+                color={profileModalMember.avatarColor}
+                size="lg"
               />
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setBoostTarget(null)}
-                  className="px-4 py-2 rounded-xl border border-[#D8CCB8] text-xs font-semibold text-[#59615C] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy || !boostMsg.trim()}
-                  className="px-5 py-2 rounded-xl bg-[#2F5D46] hover:bg-[#234735] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Send Encouragement
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
-
-      {/* Steward Leadership Role Editor Modal */}
-      {editLeaderMember &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1F2421]/45 backdrop-blur-xs sm:p-4">
-            <form
-              onSubmit={handleLeaderFormSubmit}
-              className="bg-[#FFFDF9] border border-[#E7DFD2] rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-md p-6 pb-safe space-y-4 animate-sheet-in"
-            >
-              <div className="w-10 h-1 rounded-full bg-[#D8CCB8] mx-auto sm:hidden -mt-1" />
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-[#1F2421]">
-                    Edit Union &amp; Leadership Role
-                  </h3>
-                  <p className="text-xs text-[#6B746E]">{editLeaderMember.name}</p>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  <UnionBadge union={profileModalMember.union} size="sm" showSwatches />
+                  {profileModalMember.centralRole && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold">
+                      👑 {profileModalMember.centralRole}
+                    </span>
+                  )}
                 </div>
+                <div className="text-xs text-[#6E7178]">
+                  {getBiblicalRank(profileModalMember.talents).current.name} ·{' '}
+                  <strong className="text-[#111315]">{profileModalMember.talents} Talents</strong>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-sm text-[#3F3F46] leading-relaxed">{profileModalMember.bio}</p>
+
+            <div className="p-3.5 rounded-2xl bg-[#F7F6F2] text-xs text-[#52525B] italic">
+              “{profileModalMember.favoriteVerse}”
+            </div>
+
+            {profileModalMember.badges.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {profileModalMember.badges.map((bId) => {
+                  const b = CHARACTER_BADGES[bId];
+                  return b ? (
+                    <span
+                      key={bId}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold"
+                      style={{ backgroundColor: b.bg, color: b.text }}
+                    >
+                      {b.emoji} {b.title}
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            )}
+
+            {profileModalMember.boostsReceived?.[0] && (
+              <div className="p-3 rounded-2xl bg-[#E8F1EC] text-xs text-[#1F4B38]">
+                <strong>Barnabas Boost</strong> ({profileModalMember.boostsReceived[0].fromName}): “
+                {profileModalMember.boostsReceived[0].message}”
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              {profileModalMember.id !== currentMember.id && (
                 <button
-                  type="button"
-                  onClick={() => setEditLeaderMember(null)}
-                  className="p-1.5 rounded-full hover:bg-[#F3EDE2] cursor-pointer"
+                  onClick={() => {
+                    const target = profileModalMember;
+                    setProfileModalMember(null);
+                    setBoostTarget(target);
+                    setBoostMsg('');
+                  }}
+                  className="flex-1 py-2.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <HeartHandshake className="w-3.5 h-3.5" /> Barnabas Boost
                 </button>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#47504A] mb-1.5">
-                  Sub-Union
-                </label>
-                <select
-                  value={editUnion}
-                  onChange={(e) => setEditUnion(e.target.value as SubUnionId)}
-                  className="w-full px-3 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm"
-                >
-                  {SUB_UNION_LIST.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} — {u.fullName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#47504A] mb-1.5">
-                  Role inside {editUnion}
-                </label>
-                <select
-                  value={editUnionRole}
-                  onChange={(e) => setEditUnionRole(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm"
-                >
-                  {SUB_UNION_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#47504A] mb-1.5">
-                  Central Protestant Union Role (Oversight)
-                </label>
-                <select
-                  value={editCentralRole}
-                  onChange={(e) => setEditCentralRole(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-white border border-[#E7DFD2] rounded-xl text-sm"
-                >
-                  {CENTRAL_EXEC_ROLES.map((r) => (
-                    <option key={r || 'none'} value={r}>
-                      {r || 'None (Not on Central Exec)'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditLeaderMember(null)}
-                  className="px-4 py-2.5 rounded-xl border border-[#D8CCB8] text-xs font-semibold text-[#59615C] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-5 py-2.5 rounded-xl bg-[#2F5D46] hover:bg-[#234735] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Save Leadership Role
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body
+              )}
+              <button
+                onClick={() => {
+                  const target = profileModalMember;
+                  setProfileModalMember(null);
+                  openRoleEditor(target);
+                }}
+                className="px-4 py-2.5 rounded-full bg-[#F7F6F2] text-[#111315] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" /> Role
+              </button>
+            </div>
+          </div>
         )}
+      </Modal>
+
+      {/* MODAL: BARNABAS BOOST */}
+      <Modal
+        isOpen={Boolean(boostTarget)}
+        onClose={() => setBoostTarget(null)}
+        title="Barnabas Boost 🕊️"
+        subtitle={boostTarget ? `Encourage ${boostTarget.name}` : ''}
+        size="sm"
+      >
+        <form onSubmit={handleSendBoost} className="space-y-4">
+          <textarea
+            rows={3}
+            required
+            value={boostMsg}
+            onChange={(e) => setBoostMsg(e.target.value)}
+            placeholder="Write a warm note of encouragement…"
+            className="w-full px-3.5 py-2.5 bg-[#F7F6F2] rounded-2xl text-sm focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !boostMsg.trim()}
+            className="w-full py-3 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Send Encouragement
+          </button>
+        </form>
+      </Modal>
+
+      {/* MODAL: LEADERSHIP ROLE EDITOR */}
+      <Modal
+        isOpen={Boolean(editLeaderMember)}
+        onClose={() => setEditLeaderMember(null)}
+        title="Edit Union & Role"
+        subtitle={editLeaderMember?.name}
+        size="sm"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (organizerPin) saveLeaderRole(organizerPin);
+            else setPendingRoleSavePin(true);
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-[#52525B] mb-1.5">Sub-Union</label>
+            <select
+              value={editUnion}
+              onChange={(e) => setEditUnion(e.target.value as SubUnionId)}
+              className="w-full px-3.5 py-2.5 bg-[#F7F6F2] rounded-xl text-sm"
+            >
+              {SUB_UNION_LIST.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#52525B] mb-1.5">
+              {editUnion} Role
+            </label>
+            <select
+              value={editUnionRole}
+              onChange={(e) => setEditUnionRole(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#F7F6F2] rounded-xl text-sm"
+            >
+              {SUB_UNION_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#52525B] mb-1.5">
+              Central PU Oversight Role
+            </label>
+            <select
+              value={editCentralRole}
+              onChange={(e) => setEditCentralRole(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#F7F6F2] rounded-xl text-sm"
+            >
+              {CENTRAL_EXEC_ROLES.map((r) => (
+                <option key={r || 'none'} value={r}>
+                  {r || 'None'}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-3 rounded-full bg-[#111315] text-white text-xs font-semibold cursor-pointer"
+          >
+            Save Changes
+          </button>
+        </form>
+      </Modal>
 
       <PinPromptModal
         isOpen={pendingRoleSavePin}
         title="Confirm Leadership Update"
-        description="Enter your Steward PIN to update Protestant Union leadership roles."
-        confirmLabel="Save Role"
+        description="Enter Steward PIN to update roles."
+        confirmLabel="Save"
         onCancel={() => setPendingRoleSavePin(false)}
         onConfirm={(pin) => {
           setPendingRoleSavePin(false);

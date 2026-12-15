@@ -17,7 +17,7 @@ const SIZE_MAP = {
 
 export function getInitials(name: string): string {
   const cleaned = name
-    .replace(/^(Pastor|Sister|Brother|Elder|Deacon|Rev\.?)\s+/i, '')
+    .replace(/^(Pastor|Sister|Brother|Bro\.?|Sis\.?|Elder|Deacon|Rev\.?)\s+/i, '')
     .trim();
   const parts = cleaned.split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
