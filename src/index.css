@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-linen: #faf7f2;
+    --bg-oat: #f3ede2;
+    --bg-ivory: #ffffff;
+    --border-sand: #e7dfd2;
+    --border-sand-strong: #d8ccb8;
+    --ink-primary: #1f2421;
+    --ink-secondary: #565f59;
+    --ink-muted: #828a84;
+    --olive-700: #2f5d46;
+    --olive-800: #234735;
+    --olive-100: #e8f1ec;
+    --gold-600: #c98a2b;
+    --gold-700: #a66f1c;
+    --gold-100: #fdf4e3;
+    --clay-600: #c45d3e;
+    --clay-100: #fceee9;
+    --galilee-600: #2e6f8e;
+    --galilee-100: #eaf3f7;
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-color: var(--bg-linen);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+
+  body {
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form fields (< 16px) */
+  @media (max-width: 640px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
+  h1, h2, h3, .font-serif-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  .font-mono-code {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Safe area padding for iPhone notch / home indicator */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pb-mobile-nav {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+/* Hide scrollbars cleanly on horizontal pill strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Soft parchment card elevation */
+.bethany-card {
+  background-color: #ffffff;
+  border: 1px solid #e7dfd2;
+  border-radius: 1.25rem;
+  box-shadow: 0 2px 10px -2px rgba(47, 93, 70, 0.04), 0 1px 3px rgba(31, 36, 33, 0.03);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.bethany-card-hover:hover {
+  border-color: #d4c4ab;
+  box-shadow: 0 10px 26px -8px rgba(47, 93, 70, 0.09), 0 4px 10px -4px rgba(201, 138, 43, 0.08);
+}
+
+/* Warm parchment scroll surface for the Magi's Draw */
+.parchment-scroll {
+  background: linear-gradient(155deg, #fffdf8 0%, #faf2e1 55%, #f5e9d0 100%);
+  border: 1.5px solid #e2cba0;
+  box-shadow:
+    inset 0 0 36px rgba(201, 138, 43, 0.09),
+    0 12px 30px -10px rgba(166, 111, 28, 0.16);
+}
+
+/* Wax Seal button glow */
+.wax-seal {
+  background: radial-gradient(circle at 35% 30%, #d96d4a 0%, #b44628 65%, #8f331b 100%);
+  box-shadow:
+    0 6px 16px rgba(180, 70, 40, 0.35),
+    inset 0 2px 4px rgba(255, 232, 220, 0.4),
+    inset 0 -3px 6px rgba(90, 22, 10, 0.4);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wax-seal:hover,
+.wax-seal:active {
+  transform: scale(1.05) rotate(-2deg);
+  box-shadow:
+    0 10px 22px rgba(180, 70, 40, 0.42),
+    inset 0 2px 4px rgba(255, 232, 220, 0.5);
+}
+
+/* Subtle sunlit linen radial accent for hero banners */
+.sunlit-hero {
+  background:
+    radial-gradient(ellipse 65% 80% at 95% 0%, rgba(201, 138, 43, 0.13) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 70% at 0% 100%, rgba(47, 93, 70, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, #fffdf9 0%, #f9f3e7 100%);
+  border: 1px solid #e7dcc8;
+}
+
+@keyframes floatGentle {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-float-gentle {
+  animation: floatGentle 3.5s ease-in-out infinite;
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.97) translateY(8px); }
+  100% { opacity: 1; transform: none; }
+}
+
+.animate-pop-in {
+  animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes slideUpSheet {
+  0% { opacity: 0; transform: translateY(24px); }
+  100% { opacity: 1; transform: none; }
+}
+
+.animate-sheet-in {
+  animation: slideUpSheet 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Custom warm light scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f5efe6;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d5c7b2;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #bfa98b;
+}
