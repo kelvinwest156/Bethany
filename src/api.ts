@@ -318,12 +318,25 @@ export const api = {
     }),
 
   // --- MOUNT CARMEL LIVE MULTIPLAYER ROOMS ---
+  listLiveRooms: (params?: { q?: string; union?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.union && params.union !== 'ANY') qs.set('union', params.union);
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ rooms: LiveRoom[] }>(`/api/games/rooms${query}`);
+  },
+
   createLiveRoom: (payload: {
     hostId: string;
     title: string;
+    mode: 'trivia' | 'blitz' | 'mystery';
+    visibility: 'open' | 'private';
+    hostUnion?: string;
     questions: {
       id: string;
       question: string;
+      clues?: string[];
       options: [string, string, string, string];
       correctIndex: number;
       reference: string;
@@ -340,6 +353,18 @@ export const api = {
     request<{ room: LiveRoom; state: AppState }>(`/api/games/rooms/${code}/join`, {
       method: 'POST',
       body: JSON.stringify({ memberId }),
+    }),
+
+  leaveLiveRoom: (code: string, memberId: string) =>
+    request<{ ok: boolean; state: AppState }>(`/api/games/rooms/${code}/leave`, {
+      method: 'POST',
+      body: JSON.stringify({ memberId }),
+    }),
+
+  toggleLockLiveRoom: (code: string, hostId: string) =>
+    request<{ room: LiveRoom; state: AppState }>(`/api/games/rooms/${code}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({ hostId }),
     }),
 
   startLiveRoom: (code: string, hostId: string) =>

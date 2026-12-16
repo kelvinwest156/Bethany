@@ -41,7 +41,15 @@ export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('courtyard');
+  const [pendingJoinPin, setPendingJoinPin] = useState<string | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get('joinPin');
+    const clean = raw ? raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+    return clean || null;
+  });
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    const raw = new URLSearchParams(window.location.search).get('joinPin');
+    return raw ? 'games' : 'courtyard';
+  });
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
 
   const [currentMemberId, setCurrentMemberId] = useState<string>(() => {
@@ -88,6 +96,13 @@ export default function App() {
       }
     } finally {
       if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('joinPin')) {
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
@@ -302,6 +317,8 @@ export default function App() {
           <CourtsOfGalileeView
             state={state}
             currentMember={currentMember}
+            pendingJoinPin={pendingJoinPin}
+            onClearJoinPin={() => setPendingJoinPin(null)}
             onStateUpdate={handleStateUpdate}
             onToast={showToast}
           />

@@ -125,6 +125,7 @@ function sanitizeLiveRoom(room) {
     ? {
         id: rawQ.id,
         question: rawQ.question,
+        ...(rawQ.clues ? { clues: rawQ.clues } : {}),
         options: rawQ.options,
         reference: rawQ.reference,
         ...(showAnswer ? { correctIndex: rawQ.correctIndex } : {}),
@@ -133,9 +134,15 @@ function sanitizeLiveRoom(room) {
 
   return {
     code: room.code,
+    gateName: room.gateName || 'Mount Carmel Arena',
     hostId: room.hostId,
     hostName: room.hostName,
+    hostUnion: room.hostUnion || 'ALL',
     title: room.title,
+    mode: room.mode || 'trivia',
+    visibility: room.visibility || 'open',
+    secondsPerQuestion: room.secondsPerQuestion || 20,
+    locked: Boolean(room.locked),
     status: room.status,
     currentIndex: room.currentIndex,
     totalQuestions: (room.questions || []).length,
@@ -162,9 +169,10 @@ function buildPublicPayload() {
     events: db.events.map(sanitizeEvent),
     posts: db.posts,
     gameHistory: db.gameHistory.slice(0, 30),
+    // Only expose OPEN (publicly discoverable) non-finished rooms in global bootstrap!
     liveRooms: db.liveRooms
-      .filter((r) => r.status !== 'finished')
-      .slice(0, 8)
+      .filter((r) => r.status !== 'finished' && (r.visibility || 'open') === 'open')
+      .slice(0, 12)
       .map(sanitizeLiveRoom),
     duels: db.duels.slice(0, 25),
     dailyCompletions: db.dailyCompletions,
@@ -1276,36 +1284,74 @@ app.post(
 
 // ---------- MOUNT CARMEL LIVE MULTIPLAYER ROOMS ----------
 
-const BIBLICAL_ROOM_CODES = [
-  'ZION',
-  'CANA',
-  'EDEN',
-  'NEBO',
-  'SINA',
-  'EMMA',
-  'SHIL',
-  'GOSH',
-  'JOPP',
-  'BETH',
-  'CARM',
-  'MAGG',
+const BIBLICAL_GATE_NAMES = [
+  'Mount Zion Arena',
+  'Cana Courtyard',
+  'Galilee Harbor',
+  'Antioch Hall',
+  'Bethany Loft',
+  'Jericho Watchtower',
+  'Shiloh Pavilion',
+  'Bethel Terrace',
+  'Emmaus Table',
+  'Mount Carmel Peak',
 ];
 
-function generateRoomCode(existingRooms) {
-  const used = new Set((existingRooms || []).map((r) => r.code));
-  for (const candidate of BIBLICAL_ROOM_CODES) {
-    if (!used.has(candidate)) return candidate;
-  }
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  let code = '';
-  for (let i = 0; i < 4; i++) code += letters[crypto.randomInt(0, letters.length)];
-  return code;
+function normalizeRoomPin(raw) {
+  return String(raw || '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .trim()
+    .toUpperCase();
 }
+
+function generateRandomPin(existingRooms) {
+  const used = new Set((existingRooms || []).map((r) => r.code));
+  for (let i = 0; i < 40; i++) {
+    const pin = String(crypto.randomInt(100000, 999999));
+    if (!used.has(pin)) return pin;
+  }
+  return String(crypto.randomInt(100000, 999999));
+}
+
+// Search & filter publicly opened rooms
+app.get('/api/games/rooms', (req, res) => {
+  const db = getDb();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const qNormalized = normalizeRoomPin(q);
+  const union = String(req.query.union || '').trim();
+  const status = String(req.query.status || '').trim();
+
+  const rooms = (db.liveRooms || [])
+    .filter((r) => {
+      if (r.status === 'finished') return false;
+      const isOpen = (r.visibility || 'open') === 'open';
+      // Allow private room discovery ONLY if user typed its exact 6-digit PIN!
+      if (!isOpen && (!qNormalized || r.code !== qNormalized)) return false;
+
+      if (union && union !== 'ANY' && (r.hostUnion || 'ALL') !== union) return false;
+      if (status && status !== 'all') {
+        if (status === 'in_play') {
+          if (r.status !== 'question' && r.status !== 'reveal') return false;
+        } else if (r.status !== status) {
+          return false;
+        }
+      }
+
+      if (q) {
+        const hay = `${r.title} ${r.gateName || ''} ${r.hostName} ${r.hostUnion || ''} ${r.mode || ''} ${r.code}`.toLowerCase();
+        if (!hay.includes(q) && r.code !== qNormalized) return false;
+      }
+      return true;
+    })
+    .map(sanitizeLiveRoom);
+
+  res.json({ rooms });
+});
 
 app.post(
   '/api/games/rooms',
   wrap(async (req, res) => {
-    const { hostId, title, questions } = req.body || {};
+    const { hostId, title, mode, visibility, hostUnion, questions } = req.body || {};
     const db = getDb();
     db.liveRooms = db.liveRooms || [];
     const host = db.members.find((m) => m.id === hostId);
@@ -1314,12 +1360,27 @@ app.post(
       return res.status(400).json({ error: 'Questions are required to start a live room.' });
     }
 
-    const code = generateRoomCode(db.liveRooms);
+    const pin = generateRandomPin(db.liveRooms);
+    const gateName = BIBLICAL_GATE_NAMES[crypto.randomInt(0, BIBLICAL_GATE_NAMES.length)];
+    const cleanMode = ['trivia', 'blitz', 'mystery'].includes(mode) ? mode : 'trivia';
+    const cleanVis = visibility === 'private' ? 'private' : 'open';
+    const secondsPerQuestion = cleanMode === 'blitz' ? 12 : 20;
+    const resolvedUnion =
+      hostUnion === 'ALL' || VALID_UNIONS.includes(hostUnion)
+        ? hostUnion
+        : host.union || 'ALL';
+
     const room = {
-      code,
+      code: pin,
+      gateName,
       hostId: host.id,
       hostName: host.name,
-      title: (title || 'Mount Carmel Live Showdown').trim(),
+      hostUnion: resolvedUnion,
+      title: (title || `${gateName} Showdown`).trim(),
+      mode: cleanMode,
+      visibility: cleanVis,
+      secondsPerQuestion,
+      locked: false,
       status: 'lobby',
       currentIndex: 0,
       questionEndsAt: null,
@@ -1341,7 +1402,7 @@ app.post(
     };
 
     db.liveRooms.unshift(room);
-    if (db.liveRooms.length > 15) db.liveRooms = db.liveRooms.slice(0, 15);
+    if (db.liveRooms.length > 20) db.liveRooms = db.liveRooms.slice(0, 20);
     await saveDb();
 
     res.status(201).json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
@@ -1350,11 +1411,10 @@ app.post(
 
 app.get('/api/games/rooms/:code', (req, res) => {
   const db = getDb();
-  const code = String(req.params.code || '').trim().toUpperCase();
+  const code = normalizeRoomPin(req.params.code);
   const room = (db.liveRooms || []).find((r) => r.code === code);
-  if (!room) return res.status(404).json({ error: `Room "${code}" not found.` });
+  if (!room) return res.status(404).json({ error: `Room PIN "${code}" not found.` });
 
-  // Auto-reveal if countdown expired during question phase
   if (
     room.status === 'question' &&
     room.questionEndsAt &&
@@ -1370,14 +1430,21 @@ app.post(
   wrap(async (req, res) => {
     const { memberId } = req.body || {};
     const db = getDb();
-    const code = String(req.params.code || '').trim().toUpperCase();
+    const code = normalizeRoomPin(req.params.code);
     const room = (db.liveRooms || []).find((r) => r.code === code);
-    if (!room) return res.status(404).json({ error: `Room "${code}" not found.` });
+    if (!room) return res.status(404).json({ error: `No active room found for PIN "${code}".` });
+    if (room.status === 'finished') {
+      return res.status(400).json({ error: 'This game room has already finished.' });
+    }
 
     const member = db.members.find((m) => m.id === memberId);
     if (!member) return res.status(404).json({ error: 'Member not found.' });
 
-    if (!room.players.some((p) => p.memberId === member.id)) {
+    const alreadyIn = room.players.some((p) => p.memberId === member.id);
+    if (!alreadyIn) {
+      if (room.locked) {
+        return res.status(403).json({ error: 'The host has locked this room lobby.' });
+      }
       room.players.push({
         memberId: member.id,
         name: member.name,
@@ -1396,20 +1463,53 @@ app.post(
 );
 
 app.post(
+  '/api/games/rooms/:code/leave',
+  wrap(async (req, res) => {
+    const { memberId } = req.body || {};
+    const db = getDb();
+    const code = normalizeRoomPin(req.params.code);
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (room && room.status === 'lobby' && room.hostId !== memberId) {
+      room.players = room.players.filter((p) => p.memberId !== memberId);
+      await saveDb();
+    }
+    res.json({ ok: true, state: buildPublicPayload() });
+  })
+);
+
+app.post(
+  '/api/games/rooms/:code/lock',
+  wrap(async (req, res) => {
+    const { hostId } = req.body || {};
+    const db = getDb();
+    const code = normalizeRoomPin(req.params.code);
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.hostId !== hostId) {
+      return res.status(403).json({ error: 'Only the host can lock or unlock the room.' });
+    }
+    room.locked = !room.locked;
+    await saveDb();
+    res.json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
+  })
+);
+
+app.post(
   '/api/games/rooms/:code/start',
   wrap(async (req, res) => {
     const { hostId } = req.body || {};
     const db = getDb();
-    const code = String(req.params.code || '').trim().toUpperCase();
+    const code = normalizeRoomPin(req.params.code);
     const room = (db.liveRooms || []).find((r) => r.code === code);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
     if (room.hostId !== hostId) {
       return res.status(403).json({ error: 'Only the room host can start the round.' });
     }
 
+    const durationMs = (room.secondsPerQuestion || 20) * 1000;
     room.status = 'question';
     room.currentIndex = 0;
-    room.questionEndsAt = new Date(Date.now() + 20000).toISOString();
+    room.questionEndsAt = new Date(Date.now() + durationMs).toISOString();
     for (const p of room.players) {
       p.answeredIndex = null;
       p.lastDelta = 0;
@@ -1424,7 +1524,7 @@ app.post(
   wrap(async (req, res) => {
     const { memberId, optionIndex } = req.body || {};
     const db = getDb();
-    const code = String(req.params.code || '').trim().toUpperCase();
+    const code = normalizeRoomPin(req.params.code);
     const room = (db.liveRooms || []).find((r) => r.code === code);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
     if (room.status !== 'question') {
@@ -1438,15 +1538,16 @@ app.post(
 
     const q = room.questions[room.currentIndex];
     player.answeredIndex = Number(optionIndex);
+    const durationMs = (room.secondsPerQuestion || 20) * 1000;
 
     if (player.answeredIndex === q.correctIndex) {
       const remainingMs = Math.max(
         0,
         new Date(room.questionEndsAt || Date.now()).getTime() - Date.now()
       );
-      const speedBonus = Math.round((remainingMs / 20000) * 60);
+      const speedBonus = Math.round((remainingMs / durationMs) * 80);
       player.streak = (player.streak || 0) + 1;
-      const streakBonus = player.streak >= 2 ? 20 : 0;
+      const streakBonus = player.streak >= 2 ? 25 : 0;
       const delta = 100 + speedBonus + streakBonus;
       player.score += delta;
       player.lastDelta = delta;
@@ -1455,7 +1556,6 @@ app.post(
       player.lastDelta = 0;
     }
 
-    // Auto-reveal if every joined player has answered!
     if (room.players.every((p) => p.answeredIndex !== null)) {
       room.status = 'reveal';
     }
@@ -1470,12 +1570,14 @@ app.post(
   wrap(async (req, res) => {
     const { hostId } = req.body || {};
     const db = getDb();
-    const code = String(req.params.code || '').trim().toUpperCase();
+    const code = normalizeRoomPin(req.params.code);
     const room = (db.liveRooms || []).find((r) => r.code === code);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
     if (room.hostId !== hostId) {
       return res.status(403).json({ error: 'Only the host can advance the room.' });
     }
+
+    const durationMs = (room.secondsPerQuestion || 20) * 1000;
 
     if (room.status === 'question') {
       room.status = 'reveal';
@@ -1483,7 +1585,7 @@ app.post(
       if (room.currentIndex + 1 < room.questions.length) {
         room.currentIndex += 1;
         room.status = 'question';
-        room.questionEndsAt = new Date(Date.now() + 20000).toISOString();
+        room.questionEndsAt = new Date(Date.now() + durationMs).toISOString();
         for (const p of room.players) {
           p.answeredIndex = null;
           p.lastDelta = 0;
@@ -1491,7 +1593,6 @@ app.post(
       } else {
         room.status = 'finished';
         room.questionEndsAt = null;
-        // Award real Talents & Elijah's Fire badge to every participant!
         const sorted = [...room.players].sort((a, b) => b.score - a.score);
         for (let i = 0; i < sorted.length; i++) {
           const p = sorted[i];
@@ -1511,7 +1612,7 @@ app.post(
             memberName: winner.name,
             memberUnion: winner.union,
             game: 'mount_carmel_live',
-            detail: `Won Mount Carmel Live (${room.code}) with ${winner.score} pts!`,
+            detail: `Won "${room.title}" (${room.gateName}) with ${winner.score} pts!`,
             talentsEarned: Math.max(40, Math.round(winner.score / 5) + 40),
             createdAt: new Date().toISOString(),
           });
@@ -1530,7 +1631,7 @@ app.post(
   wrap(async (req, res) => {
     const { memberId, emoji } = req.body || {};
     const db = getDb();
-    const code = String(req.params.code || '').trim().toUpperCase();
+    const code = normalizeRoomPin(req.params.code);
     const room = (db.liveRooms || []).find((r) => r.code === code);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
     const member = db.members.find((m) => m.id === memberId);

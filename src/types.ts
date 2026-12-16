@@ -236,9 +236,13 @@ export interface LiveRoomPlayer {
   answeredIndex: number | null;
 }
 
+export type LiveRoomMode = 'trivia' | 'blitz' | 'mystery';
+export type LiveRoomVisibility = 'open' | 'private';
+
 export interface LiveRoomQuestion {
   id: string;
   question: string;
+  clues?: string[];
   options: [string, string, string, string];
   reference: string;
   correctIndex?: number; // Only exposed during reveal/finished!
@@ -252,10 +256,16 @@ export interface LiveRoomReaction {
 }
 
 export interface LiveRoom {
-  code: string;
+  code: string; // 6-digit random PIN e.g. "482915"
+  gateName: string; // Biblical arena name e.g. "Mount Zion Arena"
   hostId: string;
   hostName: string;
+  hostUnion: HostScope;
   title: string;
+  mode: LiveRoomMode;
+  visibility: LiveRoomVisibility;
+  secondsPerQuestion: number;
+  locked: boolean;
   status: 'lobby' | 'question' | 'reveal' | 'finished';
   currentIndex: number;
   totalQuestions: number;

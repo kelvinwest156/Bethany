@@ -47,6 +47,8 @@ import { PaulsJourneyMap } from './games/PaulsJourneyMap';
 interface CourtsOfGalileeViewProps {
   state: AppState;
   currentMember: Member;
+  pendingJoinPin?: string | null;
+  onClearJoinPin?: () => void;
   onStateUpdate: (state: AppState) => void;
   onToast: (msg: string) => void;
 }
@@ -82,13 +84,23 @@ const CLUE_TIER_NAMES = [
 export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   state,
   currentMember,
+  pendingJoinPin,
+  onClearJoinPin,
   onStateUpdate,
   onToast,
 }) => {
-  const [activeGame, setActiveGame] = useState<GameId | null>(null);
+  const [activeGame, setActiveGame] = useState<GameId | null>(() =>
+    pendingJoinPin ? 'carmel' : null
+  );
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardTab, setLeaderboardTab] = useState<'cup' | 'heroes' | 'badges'>('cup');
+
+  useEffect(() => {
+    if (pendingJoinPin) {
+      setActiveGame('carmel');
+    }
+  }, [pendingJoinPin]);
 
   // Daily Shared Jericho Word info
   const dailyInfo = getDailyJerichoInfo();
@@ -554,7 +566,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-[#111315]">Mount Carmel Live</h2>
-                  <p className="text-xs text-[#6E7178] mt-0.5">Kahoot-style room code arena</p>
+                  <p className="text-xs text-[#6E7178] mt-0.5">QR code, 6-digit PIN &amp; open rooms</p>
                 </div>
               </button>
 
@@ -678,6 +690,8 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         <MountCarmelLive
           state={state}
           currentMember={currentMember}
+          initialJoinPin={pendingJoinPin}
+          onConsumedJoinPin={onClearJoinPin}
           onStateUpdate={onStateUpdate}
           onToast={onToast}
         />
