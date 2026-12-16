@@ -26,12 +26,13 @@ Create any church program anytime — not limited to gift exchanges! Toggle any 
 - Post updates, prayer requests, testimonies, appreciation shoutouts, and interactive **Live Church Polls**.
 - **Fellowship Directory** with **Barnabas Boosts** (Acts 4:36 encouragement notes).
 
-### 4. Courts of Galilee (Biblical Games & Cooperative Monument)
-- **Scrolls of Solomon**: Timed Bible trivia organized by Bible books with **Aaron's Rod** (50/50), **Joshua's Sun** (Freeze Clock), and **Solomon's Insight** (Hint) lifelines.
-- **Walls of Jericho**: 7-March word puzzle featuring Bible characters, places, and books + **Rahab's Scarlet Cord** lifeline.
-- **Who Am I? — Upper Room Mystery**: 5-clue progressive Bible character deduction game.
-- **Road to Emmaus**: Interactive *Compass of Israel* (*Cana*, *Bethany*, *Mount Sinai*, *Nineveh*) icebreaker spinner that posts answers straight to the community feed!
-- **Hall of Heroes (Hebrews 11)** leaderboard, **Biblical Place Ranks** (*Nazareth* → *Mount Zion*), **Bible Character Badges**, and **Nehemiah's Wall** cooperative church progress bar.
+### 4. Courts of Galilee (Interactive Bible Games & Sub-Union Cup)
+- **Mount Carmel Live (1 Kings 18)**: Kahoot-style live multiplayer room with 4-letter Bible room codes (`ZION`, `CANA`, etc.), live countdown pads, floating emoji reactions, and Sub-Union podium.
+- **David vs. Goliath (1 Samuel 17)**: 1v1 head-to-head friend & rival sub-union duels on identical 5-question rounds.
+- **Upper Room Party**: 60-second pass-the-phone **Taboo** & **Heads-Up** charades decks for Sunday tables and hostel hangouts.
+- **Paul's Journey Map (Acts 13–28)**: Interactive illustrated SVG map of the Mediterranean & Holy Land where players tap to pinpoint biblical cities and trace Paul's trail.
+- **Daily Walls of Jericho**: Wordle-style daily campus puzzle with crumbling brick animations, Shofar sound effects, daily streaks, and 1-tap spoiler-free share grids.
+- **Scrolls of Solomon**, **Who Am I?**, **Road to Emmaus**, **Sub-Union Cup**, **Hall of Heroes (Hebrews 11)**, and **Nehemiah's Wall** cooperative progress bar.
 
 ## Quick Start
 

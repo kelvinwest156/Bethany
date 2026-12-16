@@ -38,6 +38,8 @@ export interface Member {
   talents: number;
   gamesPlayed: number;
   prayersOffered: number;
+  dailyStreak?: number;
+  lastDailyDate?: string;
   badges: string[];
   boostsReceived: BarnabasBoost[];
   createdAt: string;
@@ -223,12 +225,87 @@ export interface GameHistoryEntry {
   createdAt: string;
 }
 
+export interface LiveRoomPlayer {
+  memberId: string;
+  name: string;
+  union: SubUnionId;
+  avatarColor: string;
+  score: number;
+  streak: number;
+  lastDelta: number;
+  answeredIndex: number | null;
+}
+
+export interface LiveRoomQuestion {
+  id: string;
+  question: string;
+  options: [string, string, string, string];
+  reference: string;
+  correctIndex?: number; // Only exposed during reveal/finished!
+}
+
+export interface LiveRoomReaction {
+  id: string;
+  emoji: string;
+  memberName: string;
+  createdAt: string;
+}
+
+export interface LiveRoom {
+  code: string;
+  hostId: string;
+  hostName: string;
+  title: string;
+  status: 'lobby' | 'question' | 'reveal' | 'finished';
+  currentIndex: number;
+  totalQuestions: number;
+  questionEndsAt: string | null;
+  currentQuestion: LiveRoomQuestion | null;
+  players: LiveRoomPlayer[];
+  reactions: LiveRoomReaction[];
+  createdAt: string;
+}
+
+export interface DuelChallenge {
+  id: string;
+  challengerId: string;
+  challengerName: string;
+  challengerUnion: SubUnionId;
+  challengerColor: string;
+  opponentId: string;
+  opponentName: string;
+  opponentUnion: SubUnionId;
+  opponentColor: string;
+  questionIds: string[];
+  challengerScore: number;
+  challengerTimeMs: number;
+  opponentScore: number | null;
+  opponentTimeMs: number | null;
+  status: 'pending' | 'completed';
+  winnerId: string | null; // memberId or 'tie'
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface DailyCompletionEntry {
+  memberId: string;
+  memberName: string;
+  union: SubUnionId;
+  won: boolean;
+  marchesUsed: number;
+  grid: string;
+  createdAt: string;
+}
+
 export interface AppState {
   church: ChurchConfig;
   members: Member[];
   events: ChurchEvent[];
   posts: CommunityPost[];
   gameHistory: GameHistoryEntry[];
+  liveRooms: LiveRoom[];
+  duels: DuelChallenge[];
+  dailyCompletions: Record<string, DailyCompletionEntry[]>;
 }
 
 export type ActiveTab = 'courtyard' | 'exchange' | 'gatherings' | 'community' | 'games';

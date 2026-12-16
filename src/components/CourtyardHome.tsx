@@ -262,10 +262,10 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
-              { name: 'Solomon', tag: 'Trivia', emoji: '📜' },
-              { name: 'Jericho', tag: 'Word', emoji: '🎺' },
-              { name: 'Who Am I', tag: 'Clues', emoji: '🔍' },
-              { name: 'Emmaus', tag: 'Prompts', emoji: '🧭' },
+              { name: 'Mount Carmel', tag: 'Live Room', emoji: '⚡' },
+              { name: '1v1 Duels', tag: 'David vs G.', emoji: '⚔️' },
+              { name: 'Party Taboo', tag: 'Heads-Up', emoji: '🙌' },
+              { name: 'Paul’s Map', tag: 'Bible Atlas', emoji: '🗺️' },
             ].map((g) => (
               <button
                 key={g.name}

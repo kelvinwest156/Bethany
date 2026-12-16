@@ -285,6 +285,9 @@ export async function startFreshChurch({
       },
     ],
     gameHistory: [],
+    liveRooms: [],
+    duels: [],
+    dailyCompletions: {},
   };
 
   await saveDb();

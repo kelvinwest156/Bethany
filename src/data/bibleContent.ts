@@ -107,6 +107,33 @@ export const CHARACTER_BADGES: Record<string, CharacterBadge> = {
     bg: '#EAF3F7',
     text: '#245873',
   },
+  david_sling: {
+    id: 'david_sling',
+    title: "David's Sling",
+    character: 'King David',
+    description: 'Won a David vs. Goliath 1v1 Scripture duel',
+    emoji: '🪨',
+    bg: '#FEF3C7',
+    text: '#92400E',
+  },
+  paul_compass: {
+    id: 'paul_compass',
+    title: "Paul's Compass",
+    character: 'Apostle Paul',
+    description: 'Scored 350+ on Paul’s Journey Interactive Bible Map',
+    emoji: '🗺️',
+    bg: '#E0F2FE',
+    text: '#0369A1',
+  },
+  elijah_fire: {
+    id: 'elijah_fire',
+    title: "Elijah's Fire",
+    character: 'Prophet Elijah',
+    description: 'Competed in a Mount Carmel Live Multiplayer Showdown',
+    emoji: '⚡',
+    bg: '#FCEEE9',
+    text: '#991B1B',
+  },
 };
 
 export const FELLOWSHIP_GROUPS = [
@@ -883,3 +910,217 @@ export const BETHLEHEM_LEFT_RIGHT_STORY: LeftRightParagraph[] = [
     text: 'And just like that first joyful gathering, our church family is here RIGHT now to celebrate generosity and love! Pass your gift one last time to the LEFT... wait, bring it RIGHT back! Now look at the person on your LEFT, smile at the person on your RIGHT, and hold tight to the gift RIGHT in your hands — it is yours to unwrap with joy!',
   },
 ];
+
+// ---------- GAME 5: UPPER ROOM HEADS-UP / TABOO (PARTY DECKS) ----------
+
+export interface PartyCard {
+  id: string;
+  deck: 'heroes' | 'places' | 'books' | 'stories';
+  word: string;
+  taboo: [string, string, string];
+  reference: string;
+}
+
+export const PARTY_DECKS = [
+  { id: 'all', label: 'All Mix', emoji: '✨' },
+  { id: 'heroes', label: 'Bible Heroes', emoji: '👑' },
+  { id: 'places', label: 'Sacred Places', emoji: '⛰️' },
+  { id: 'books', label: 'Bible Books', emoji: '📖' },
+  { id: 'stories', label: 'Miracles & Stories', emoji: '⚡' },
+] as const;
+
+export const HEADS_UP_CARDS: PartyCard[] = [
+  // HEROES
+  { id: 'p-h1', deck: 'heroes', word: 'DAVID', taboo: ['Goliath', 'King', 'Sling'], reference: '1 Samuel 17' },
+  { id: 'p-h2', deck: 'heroes', word: 'NOAH', taboo: ['Ark', 'Flood', 'Animals'], reference: 'Genesis 6–9' },
+  { id: 'p-h3', deck: 'heroes', word: 'MOSES', taboo: ['Egypt', 'Red Sea', 'Commandments'], reference: 'Exodus 3–14' },
+  { id: 'p-h4', deck: 'heroes', word: 'SAMSON', taboo: ['Hair', 'Strong', 'Delilah'], reference: 'Judges 16' },
+  { id: 'p-h5', deck: 'heroes', word: 'JONAH', taboo: ['Fish', 'Whale', 'Nineveh'], reference: 'Jonah 1–2' },
+  { id: 'p-h6', deck: 'heroes', word: 'DANIEL', taboo: ['Lions', 'Den', 'Babylon'], reference: 'Daniel 6' },
+  { id: 'p-h7', deck: 'heroes', word: 'ESTHER', taboo: ['Queen', 'King', 'Mordecai'], reference: 'Esther 4' },
+  { id: 'p-h8', deck: 'heroes', word: 'ZACCHAEUS', taboo: ['Tree', 'Short', 'Tax'], reference: 'Luke 19' },
+  { id: 'p-h9', deck: 'heroes', word: 'PETER', taboo: ['Rock', 'Fisherman', 'Rooster'], reference: 'Matthew 16' },
+  { id: 'p-h10', deck: 'heroes', word: 'PAUL', taboo: ['Letters', 'Damascus', 'Saul'], reference: 'Acts 9' },
+  { id: 'p-h11', deck: 'heroes', word: 'RUTH', taboo: ['Naomi', 'Boaz', 'Moab'], reference: 'Ruth 1' },
+  { id: 'p-h12', deck: 'heroes', word: 'SOLOMON', taboo: ['Wisdom', 'Temple', 'Proverbs'], reference: '1 Kings 3' },
+  // PLACES
+  { id: 'p-p1', deck: 'places', word: 'BETHLEHEM', taboo: ['Born', 'Manger', 'Star'], reference: 'Matthew 2' },
+  { id: 'p-p2', deck: 'places', word: 'JERICHO', taboo: ['Walls', 'March', 'Trumpet'], reference: 'Joshua 6' },
+  { id: 'p-p3', deck: 'places', word: 'MOUNT SINAI', taboo: ['Moses', 'Commandments', 'Mountain'], reference: 'Exodus 19' },
+  { id: 'p-p4', deck: 'places', word: 'GARDEN OF EDEN', taboo: ['Adam', 'Eve', 'Fruit'], reference: 'Genesis 2' },
+  { id: 'p-p5', deck: 'places', word: 'GALILEE', taboo: ['Sea', 'Water', 'Fishermen'], reference: 'Matthew 4' },
+  { id: 'p-p6', deck: 'places', word: 'BETHANY', taboo: ['Mary', 'Martha', 'Lazarus'], reference: 'John 11' },
+  { id: 'p-p7', deck: 'places', word: 'ANTIOCH', taboo: ['Christians', 'First', 'Paul'], reference: 'Acts 11:26' },
+  { id: 'p-p8', deck: 'places', word: 'MOUNT CARMEL', taboo: ['Elijah', 'Fire', 'Baal'], reference: '1 Kings 18' },
+  // BOOKS
+  { id: 'p-b1', deck: 'books', word: 'GENESIS', taboo: ['First', 'Beginning', 'Creation'], reference: 'Genesis 1' },
+  { id: 'p-b2', deck: 'books', word: 'PSALMS', taboo: ['Songs', 'David', '23'], reference: 'Psalm 23' },
+  { id: 'p-b3', deck: 'books', word: 'PROVERBS', taboo: ['Wisdom', 'Solomon', 'Sayings'], reference: 'Proverbs 1' },
+  { id: 'p-b4', deck: 'books', word: 'REVELATION', taboo: ['Last', 'End', 'John'], reference: 'Revelation 1' },
+  { id: 'p-b5', deck: 'books', word: 'ACTS', taboo: ['Apostles', 'Church', 'Pentecost'], reference: 'Acts 2' },
+  { id: 'p-b6', deck: 'books', word: 'EXODUS', taboo: ['Egypt', 'Leave', 'Second'], reference: 'Exodus 12' },
+  // STORIES
+  { id: 'p-s1', deck: 'stories', word: 'LOAVES & FISHES', taboo: ['Five', 'Two', 'Bread'], reference: 'John 6' },
+  { id: 'p-s2', deck: 'stories', word: 'BURNING BUSH', taboo: ['Fire', 'Moses', 'Shoes'], reference: 'Exodus 3' },
+  { id: 'p-s3', deck: 'stories', word: 'WATER INTO WINE', taboo: ['Wedding', 'Cana', 'First'], reference: 'John 2' },
+  { id: 'p-s4', deck: 'stories', word: 'GOOD SAMARITAN', taboo: ['Neighbor', 'Robbed', 'Inn'], reference: 'Luke 10' },
+  { id: 'p-s5', deck: 'stories', word: 'PRODIGAL SON', taboo: ['Lost', 'Father', 'Pigs'], reference: 'Luke 15' },
+  { id: 'p-s6', deck: 'stories', word: 'WALKING ON WATER', taboo: ['Boat', 'Peter', 'Sink'], reference: 'Matthew 14' },
+];
+
+// ---------- GAME 6: PAUL'S JOURNEY — INTERACTIVE BIBLICAL MAP ----------
+
+export interface BibleMapStop {
+  id: string;
+  name: string;
+  region: string;
+  /** Coordinates on our 800x460 illustrated Mediterranean & Holy Land SVG map */
+  x: number;
+  y: number;
+  clue: string;
+  fact: string;
+  reference: string;
+}
+
+export const PAUL_MAP_STOPS: BibleMapStop[] = [
+  {
+    id: 'map-jerusalem',
+    name: 'Jerusalem',
+    region: 'Judea',
+    x: 682,
+    y: 358,
+    clue: 'Holy city of the Temple, Pentecost in the Upper Room, and the first church council.',
+    fact: 'Acts 15 records the Jerusalem Council uniting Jewish and Gentile believers.',
+    reference: 'Acts 2:1–4; 15:2',
+  },
+  {
+    id: 'map-galilee',
+    name: 'Sea of Galilee',
+    region: 'Northern Israel',
+    x: 686,
+    y: 312,
+    clue: 'Sparkling northern lake where Jesus called fishermen and calmed the storm.',
+    fact: 'Capernaum on its northern shore served as Jesus’ ministry base.',
+    reference: 'Mark 4:39',
+  },
+  {
+    id: 'map-damascus',
+    name: 'Damascus',
+    region: 'Syria',
+    x: 716,
+    y: 286,
+    clue: 'Ancient city northeast of Galilee where a blinding light transformed Saul into Paul.',
+    fact: 'Ananias prayed for Saul on Straight Street and he immediately began preaching!',
+    reference: 'Acts 9:3–18',
+  },
+  {
+    id: 'map-antioch',
+    name: 'Antioch',
+    region: 'Syria',
+    x: 684,
+    y: 214,
+    clue: 'Vibrant missionary hub where followers of Jesus were first called "Christians."',
+    fact: 'The church in Antioch commissioned Paul and Barnabas for their journeys.',
+    reference: 'Acts 11:26; 13:1–3',
+  },
+  {
+    id: 'map-cyprus',
+    name: 'Cyprus (Paphos)',
+    region: 'Mediterranean Island',
+    x: 604,
+    y: 266,
+    clue: 'Sunny Mediterranean island — homeland of Barnabas and first stop on Paul’s 1st journey.',
+    fact: 'Proconsul Sergius Paulus believed the gospel here in Acts 13!',
+    reference: 'Acts 4:36; 13:4–12',
+  },
+  {
+    id: 'map-tarsus',
+    name: 'Tarsus',
+    region: 'Cilicia (Asia Minor)',
+    x: 626,
+    y: 194,
+    clue: 'Bustling university & tent-making city in southern Asia Minor where Apostle Paul was born.',
+    fact: 'Barnabas traveled here specifically to recruit Saul to help teach in Antioch.',
+    reference: 'Acts 11:25; 21:39',
+  },
+  {
+    id: 'map-ephesus',
+    name: 'Ephesus',
+    region: 'Western Asia Minor',
+    x: 454,
+    y: 204,
+    clue: 'Major port city on the Aegean coast where Paul taught for over two years and wrote 1 Corinthians.',
+    fact: 'Home to the famous theatre riot of the silversmiths in Acts 19.',
+    reference: 'Acts 19:8–10; Ephesians 1:1',
+  },
+  {
+    id: 'map-patmos',
+    name: 'Island of Patmos',
+    region: 'Aegean Sea',
+    x: 434,
+    y: 238,
+    clue: 'Small rocky Aegean island just off Ephesus where Apostle John received the Book of Revelation.',
+    fact: 'John wrote letters to seven churches across nearby Asia Minor from this island.',
+    reference: 'Revelation 1:9',
+  },
+  {
+    id: 'map-philippi',
+    name: 'Philippi',
+    region: 'Macedonia (Northern Greece)',
+    x: 382,
+    y: 122,
+    clue: 'First European city where Paul preached — Lydia was baptized and a prison earthquake freed Paul & Silas!',
+    fact: 'Paul later wrote his joyful letter to the Philippians thanking them for their partnership.',
+    reference: 'Acts 16:12–34',
+  },
+  {
+    id: 'map-athens',
+    name: 'Athens',
+    region: 'Greece',
+    x: 368,
+    y: 212,
+    clue: 'Famed city of philosophers where Paul spoke at the Areopagus about the "Unknown God."',
+    fact: 'Paul bridged Greek poetry and Scripture to introduce the Creator.',
+    reference: 'Acts 17:22–28',
+  },
+  {
+    id: 'map-corinth',
+    name: 'Corinth',
+    region: 'Southern Greece',
+    x: 342,
+    y: 218,
+    clue: 'Bustling Greek crossroads city where Paul made tents with Aquila & Priscilla and penned the famous Love Chapter.',
+    fact: '1 Corinthians 13 was written to encourage unity in this diverse church.',
+    reference: 'Acts 18:1–11; 1 Cor 13',
+  },
+  {
+    id: 'map-rome',
+    name: 'Rome',
+    region: 'Italy',
+    x: 132,
+    y: 138,
+    clue: 'Capital of the Empire at the far northwest of our map where Paul boldly preached under house arrest.',
+    fact: 'From Rome, Paul wrote Ephesians, Philippians, Colossians, and Philemon!',
+    reference: 'Acts 28:16, 30–31',
+  },
+];
+
+/** Deterministic daily Jericho word index so everyone on campus gets the SAME word each day! */
+export function getDailyJerichoInfo(dateStr?: string) {
+  const today = dateStr || new Date().toISOString().split('T')[0];
+  let hash = 0;
+  for (let i = 0; i < today.length; i++) {
+    hash = (hash * 31 + today.charCodeAt(i)) >>> 0;
+  }
+  const index = hash % JERICHO_WORDS.length;
+  // Day number since Bethany launch epoch
+  const epoch = new Date('2026-12-01T00:00:00Z').getTime();
+  const current = new Date(`${today}T00:00:00Z`).getTime();
+  const puzzleNumber = Math.max(1, Math.floor((current - epoch) / 86400000) + 1);
+  return {
+    dateKey: today,
+    puzzleNumber,
+    wordObj: JERICHO_WORDS[index],
+  };
+}
+

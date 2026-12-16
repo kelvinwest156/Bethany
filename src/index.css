@@ -142,6 +142,26 @@
   animation: sheetRise 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes brickShake {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  20% { transform: translateX(-3px) rotate(-3deg); }
+  45% { transform: translateX(3px) rotate(3deg); }
+  70% { transform: translateX(-2px) rotate(-2deg); }
+}
+
+.animate-brick-crack {
+  animation: brickShake 0.42s ease-in-out;
+}
+
+@keyframes brickTumble {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(10px) rotate(8deg); opacity: 0.55; }
+}
+
+.animate-brick-tumble {
+  animation: brickTumble 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Whisper scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

@@ -1,4 +1,4 @@
-import type { AppState, MyScrollResponse } from './types';
+import type { AppState, LiveRoom, MyScrollResponse } from './types';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -313,6 +313,91 @@ export const api = {
     unlockedBadge?: string;
   }) =>
     request<{ newBadge: string | null; talentsTotal: number; state: AppState }>('/api/games/score', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // --- MOUNT CARMEL LIVE MULTIPLAYER ROOMS ---
+  createLiveRoom: (payload: {
+    hostId: string;
+    title: string;
+    questions: {
+      id: string;
+      question: string;
+      options: [string, string, string, string];
+      correctIndex: number;
+      reference: string;
+    }[];
+  }) =>
+    request<{ room: LiveRoom; state: AppState }>('/api/games/rooms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getLiveRoom: (code: string) => request<{ room: LiveRoom }>(`/api/games/rooms/${code}`),
+
+  joinLiveRoom: (code: string, memberId: string) =>
+    request<{ room: LiveRoom; state: AppState }>(`/api/games/rooms/${code}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ memberId }),
+    }),
+
+  startLiveRoom: (code: string, hostId: string) =>
+    request<{ room: LiveRoom; state: AppState }>(`/api/games/rooms/${code}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ hostId }),
+    }),
+
+  answerLiveRoom: (code: string, memberId: string, optionIndex: number) =>
+    request<{ room: LiveRoom }>(`/api/games/rooms/${code}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ memberId, optionIndex }),
+    }),
+
+  advanceLiveRoom: (code: string, hostId: string) =>
+    request<{ room: LiveRoom; state: AppState }>(`/api/games/rooms/${code}/next`, {
+      method: 'POST',
+      body: JSON.stringify({ hostId }),
+    }),
+
+  reactLiveRoom: (code: string, memberId: string, emoji: string) =>
+    request<{ room: LiveRoom }>(`/api/games/rooms/${code}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ memberId, emoji }),
+    }),
+
+  // --- DAVID VS GOLIATH 1v1 DUELS ---
+  createDuel: (payload: {
+    challengerId: string;
+    opponentId: string;
+    questionIds: string[];
+    challengerScore: number;
+    challengerTimeMs: number;
+  }) =>
+    request<{ state: AppState }>('/api/games/duels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  completeDuel: (
+    duelId: string,
+    payload: { opponentId: string; opponentScore: number; opponentTimeMs: number }
+  ) =>
+    request<{ winnerId: string; state: AppState }>(`/api/games/duels/${duelId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // --- DAILY SHARED PUZZLE (DAILY JERICHO) ---
+  recordDailyPuzzle: (payload: {
+    memberId: string;
+    dateKey: string;
+    won: boolean;
+    marchesUsed: number;
+    grid: string;
+    talentsEarned: number;
+  }) =>
+    request<{ streak: number; state: AppState }>('/api/games/daily', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -14,6 +14,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Volume2,
+  VolumeX,
+  Flame,
+  Share2,
 } from 'lucide-react';
 import type { AppState, Member } from '../types';
 import { api } from '../api';
@@ -26,14 +30,19 @@ import {
   SOLOMON_DECKS,
   SOLOMON_QUESTIONS,
   WHO_AM_I_MYSTERIES,
-  getBiblicalRank,
+  getDailyJerichoInfo,
   type EmmausPrompt,
   type TriviaQuestion,
 } from '../data/bibleContent';
 import { SUB_UNION_LIST } from '../data/unions';
+import { gameSound, isSoundMuted, setSoundMuted } from '../utils/sound';
 import { Avatar } from './Avatar';
 import { UnionBadge } from './UnionBadge';
 import { Modal } from './Modal';
+import { MountCarmelLive } from './games/MountCarmelLive';
+import { UpperRoomHeadsUp } from './games/UpperRoomHeadsUp';
+import { DavidVsGoliathDuels } from './games/DavidVsGoliathDuels';
+import { PaulsJourneyMap } from './games/PaulsJourneyMap';
 
 interface CourtsOfGalileeViewProps {
   state: AppState;
@@ -42,7 +51,15 @@ interface CourtsOfGalileeViewProps {
   onToast: (msg: string) => void;
 }
 
-type GameId = 'solomon' | 'jericho' | 'whoami' | 'emmaus';
+type GameId =
+  | 'carmel'
+  | 'duels'
+  | 'headsup'
+  | 'map'
+  | 'jericho'
+  | 'solomon'
+  | 'whoami'
+  | 'emmaus';
 
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -68,12 +85,17 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   onStateUpdate,
   onToast,
 }) => {
-  // Null = clean minimalist 4-tile Gallery; non-null = focused game stage!
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardTab, setLeaderboardTab] = useState<'cup' | 'heroes' | 'badges'>('cup');
 
-  // ---------- GAME 1: SCROLLS OF SOLOMON ----------
+  // Daily Shared Jericho Word info
+  const dailyInfo = getDailyJerichoInfo();
+  const todayEntries = (state.dailyCompletions || {})[dailyInfo.dateKey] || [];
+  const myDailyDone = todayEntries.find((e) => e.memberId === currentMember.id) || null;
+
+  // ---------- GAME: SCROLLS OF SOLOMON ----------
   const [selectedDeck, setSelectedDeck] = useState<string>('all');
   const [solQuestions, setSolQuestions] = useState<TriviaQuestion[]>([]);
   const [solIdx, setSolIdx] = useState(0);
@@ -88,26 +110,35 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   const [lifelines, setLifelines] = useState({ rod: true, sun: true, insight: true });
   const [solPhase, setSolPhase] = useState<'lobby' | 'playing' | 'done'>('lobby');
 
-  // ---------- GAME 2: WALLS OF JERICHO ----------
+  // ---------- GAME: WALLS OF JERICHO (DAILY WORDLE + PRACTICE) ----------
+  const [jerMode, setJerMode] = useState<'daily' | 'practice'>('daily');
   const [jerWordIdx, setJerWordIdx] = useState(() =>
     Math.floor(Math.random() * JERICHO_WORDS.length)
   );
   const [jerGuessed, setJerGuessed] = useState<string[]>([]);
   const [jerRahabUsed, setJerRahabUsed] = useState(false);
   const [jerSavedResult, setJerSavedResult] = useState(false);
+  const [jerLastCrackTick, setJerLastCrackTick] = useState(0);
 
-  // ---------- GAME 3: WHO AM I? ----------
+  // ---------- GAME: WHO AM I? ----------
   const [whoIdx, setWhoIdx] = useState(() => Math.floor(Math.random() * WHO_AM_I_MYSTERIES.length));
   const [whoCluesShown, setWhoCluesShown] = useState(1);
   const [whoResult, setWhoResult] = useState<'playing' | 'won' | 'lost'>('playing');
   const [whoWrongGuesses, setWhoWrongGuesses] = useState<string[]>([]);
 
-  // ---------- GAME 4: ROAD TO EMMAUS ----------
+  // ---------- GAME: ROAD TO EMMAUS ----------
   const [emmausPrompt, setEmmausPrompt] = useState<EmmausPrompt>(EMMAUS_PROMPTS[0]);
   const [emmausSpinning, setEmmausSpinning] = useState(false);
   const [emmausShareOpen, setEmmausShareOpen] = useState(false);
   const [emmausAnswer, setEmmausAnswer] = useState('');
   const [emmausPosting, setEmmausPosting] = useState(false);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setSoundMuted(next);
+    if (!next) gameSound.tap();
+  };
 
   const submitScore = useCallback(
     async (game: string, talentsEarned: number, detail: string, unlockedBadge?: string) => {
@@ -147,6 +178,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     setSolShowHint(false);
     setLifelines({ rod: true, sun: true, insight: true });
     setSolPhase('playing');
+    gameSound.pinDrop();
   }
 
   useEffect(() => {
@@ -156,8 +188,10 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     if (solTimer <= 0) {
       setSolSelectedOpt(-1);
       setSolStreak(0);
+      gameSound.wrong();
       return;
     }
+    if (solTimer <= 5) gameSound.tick();
     const id = window.setTimeout(() => setSolTimer((t) => t - 1), 1000);
     return () => window.clearTimeout(id);
   }, [activeGame, solPhase, solSelectedOpt, solFrozen, solTimer]);
@@ -167,12 +201,14 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     const q = solQuestions[solIdx];
     setSolSelectedOpt(optIdx);
     if (optIdx === q.correctIndex) {
+      gameSound.correct();
       const nextStreak = solStreak + 1;
       const earned = 20 + Math.round(solTimer / 3) + (nextStreak >= 3 ? 10 : 0);
       setSolScore((s) => s + 1);
       setSolStreak(nextStreak);
       setSolTalents((t) => t + earned);
     } else {
+      gameSound.wrong();
       setSolStreak(0);
     }
   }
@@ -188,7 +224,10 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     } else {
       setSolPhase('done');
       const deckLabel = SOLOMON_DECKS.find((d) => d.id === selectedDeck)?.label || 'All Scrolls';
-      if (solScore >= 4) confetti({ particleCount: 85, spread: 75, origin: { y: 0.6 } });
+      if (solScore >= 4) {
+        gameSound.victory();
+        confetti({ particleCount: 85, spread: 75, origin: { y: 0.6 } });
+      }
       submitScore(
         'scrolls_of_solomon',
         solTalents,
@@ -198,33 +237,86 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     }
   }
 
-  // ---------- JERICHO ----------
-  const currentJericho = JERICHO_WORDS[jerWordIdx];
+  // ---------- JERICHO (DAILY + PRACTICE + ANIMATED BRICKS) ----------
+  const currentJericho = jerMode === 'daily' ? dailyInfo.wordObj : JERICHO_WORDS[jerWordIdx];
   const jerWrongLetters = jerGuessed.filter((l) => !currentJericho.word.includes(l));
   const jerMarchesUsed = jerWrongLetters.length;
-  const jerWon = currentJericho.word.split('').every((ch) => jerGuessed.includes(ch));
-  const jerLost = jerMarchesUsed >= 7 && !jerWon;
+  const jerWon =
+    (jerMode === 'daily' && Boolean(myDailyDone?.won)) ||
+    currentJericho.word.split('').every((ch) => jerGuessed.includes(ch));
+  const jerLost =
+    (jerMode === 'daily' && Boolean(myDailyDone && !myDailyDone.won)) ||
+    (jerMarchesUsed >= 7 && !jerWon);
+
+  function buildSpoilerFreeGrid(guessed: string[], word: string): string {
+    return guessed
+      .slice(0, 14)
+      .map((l) => (word.includes(l) ? '🟩' : '⬜'))
+      .join('');
+  }
 
   const guessJerichoLetter = useCallback(
     (letter: string) => {
       if (jerWon || jerLost || jerGuessed.includes(letter)) return;
       const next = [...jerGuessed, letter];
       setJerGuessed(next);
+
+      const hit = currentJericho.word.includes(letter);
+      if (hit) {
+        gameSound.tap();
+      } else {
+        gameSound.shofar();
+        setJerLastCrackTick((t) => t + 1);
+      }
+
       const nowWon = currentJericho.word.split('').every((ch) => next.includes(ch));
       const nowWrong = next.filter((l) => !currentJericho.word.includes(l)).length;
-      if (nowWon && !jerSavedResult) {
+      const nowLost = nowWrong >= 7 && !nowWon;
+
+      if ((nowWon || nowLost) && !jerSavedResult) {
         setJerSavedResult(true);
-        const pts = Math.max(30, 100 - nowWrong * 10 - (jerRahabUsed ? 15 : 0));
-        confetti({ particleCount: 85, spread: 75, origin: { y: 0.6 } });
-        submitScore(
-          'walls_of_jericho',
-          pts,
-          `Solved "${currentJericho.word}"`,
-          'joshua_trumpet'
-        );
+        const pts = nowWon ? Math.max(30, 100 - nowWrong * 10 - (jerRahabUsed ? 15 : 0)) : 10;
+        if (nowWon) {
+          gameSound.victory();
+          confetti({ particleCount: 90, spread: 80, origin: { y: 0.6 } });
+        }
+
+        if (jerMode === 'daily') {
+          const grid = buildSpoilerFreeGrid(next, currentJericho.word);
+          api
+            .recordDailyPuzzle({
+              memberId: currentMember.id,
+              dateKey: dailyInfo.dateKey,
+              won: nowWon,
+              marchesUsed: nowWrong,
+              grid,
+              talentsEarned: pts,
+            })
+            .then((res) => {
+              onStateUpdate(res.state);
+              if (nowWon) onToast(`🔥 Daily Jericho #${dailyInfo.puzzleNumber} solved! Streak: ${res.streak}`);
+            })
+            .catch(() => {});
+        } else if (nowWon) {
+          submitScore('walls_of_jericho', pts, `Solved "${currentJericho.word}"`, 'joshua_trumpet');
+        }
       }
     },
-    [jerWon, jerLost, jerGuessed, currentJericho.word, jerSavedResult, jerRahabUsed, submitScore]
+    [
+      jerWon,
+      jerLost,
+      jerGuessed,
+      currentJericho.word,
+      jerSavedResult,
+      jerRahabUsed,
+      jerMode,
+      currentMember.id,
+      dailyInfo.dateKey,
+      dailyInfo.puzzleNumber,
+      onStateUpdate,
+      onToast,
+      submitScore,
+    ]
   );
 
   useEffect(() => {
@@ -238,6 +330,32 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeGame, guessJerichoLetter]);
 
+  async function handleShareDailyGrid() {
+    const grid =
+      myDailyDone?.grid || buildSpoilerFreeGrid(jerGuessed, currentJericho.word) || '🟩🟩🟩';
+    const marches = myDailyDone ? myDailyDone.marchesUsed : jerMarchesUsed;
+    const streak = currentMember.dailyStreak || 1;
+    const content = `🎺 Daily Jericho #${dailyInfo.puzzleNumber} · ${
+      jerWon ? `${7 - marches}/7 Marches Left` : 'Walls Held'
+    }\n${grid}\n🔥 ${streak}-day streak · ${currentMember.union} (No spoilers!)`;
+
+    try {
+      const res = await api.createPost({
+        authorId: currentMember.id,
+        channel: 'galilee-lounge',
+        type: 'update',
+        title: `Daily Jericho #${dailyInfo.puzzleNumber}`,
+        content,
+        verse: 'Joshua 6',
+      });
+      onStateUpdate(res.state);
+      gameSound.correct();
+      onToast('Shared your spoiler-free grid to Galilee Lounge!');
+    } catch {
+      onToast('Could not share right now.');
+    }
+  }
+
   // ---------- WHO AM I ----------
   const currentMystery = WHO_AM_I_MYSTERIES[whoIdx];
   const currentTier = CLUE_TIER_NAMES[whoCluesShown - 1] || CLUE_TIER_NAMES[4];
@@ -246,6 +364,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     if (whoResult !== 'playing') return;
     if (choice === currentMystery.answer) {
       setWhoResult('won');
+      gameSound.victory();
       confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
       submitScore(
         'who_am_i',
@@ -254,6 +373,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         whoCluesShown <= 2 ? 'daniel_wisdom' : undefined
       );
     } else {
+      gameSound.wrong();
       const nextWrong = [...whoWrongGuesses, choice];
       setWhoWrongGuesses(nextWrong);
       if (whoCluesShown < 5) setWhoCluesShown((c) => c + 1);
@@ -264,6 +384,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   // ---------- ROAD TO EMMAUS ----------
   function spinEmmaus(filterPlace?: keyof typeof EMMAUS_PLACES) {
     setEmmausSpinning(true);
+    gameSound.tap();
     const pool = filterPlace
       ? EMMAUS_PROMPTS.filter((p) => p.place === filterPlace)
       : EMMAUS_PROMPTS;
@@ -274,6 +395,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
       if (ticks >= 7) {
         window.clearInterval(interval);
         setEmmausSpinning(false);
+        gameSound.pinDrop();
       }
     }, 75);
   }
@@ -303,6 +425,12 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
     }
   }
 
+  // Computed metrics for lobby badges
+  const openRoomsCount = (state.liveRooms || []).length;
+  const incomingDuelsCount = (state.duels || []).filter(
+    (d) => d.status === 'pending' && d.opponentId === currentMember.id
+  ).length;
+
   const sortedHeroes = [...state.members].sort((a, b) => b.talents - a.talents);
   const subUnionCup = SUB_UNION_LIST.map((u) => {
     const members = state.members.filter((m) => m.union === u.id);
@@ -312,10 +440,21 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   }).sort((a, b) => b.totalTalents - a.totalTalents);
   const topUnionTalents = Math.max(1, subUnionCup[0]?.totalTalents || 1);
 
+  const GAME_TITLES: Record<GameId, string> = {
+    carmel: 'Mount Carmel Live',
+    duels: 'David vs. Goliath',
+    headsup: 'Upper Room Party',
+    map: 'Paul’s Journey Map',
+    jericho: 'Walls of Jericho',
+    solomon: 'Scrolls of Solomon',
+    whoami: 'Who Am I?',
+    emmaus: 'Road to Emmaus',
+  };
+
   return (
     <div className="space-y-8 animate-enter">
       {/* Minimal Header */}
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex items-end justify-between gap-3">
         <div>
           {activeGame ? (
             <button
@@ -328,31 +467,173 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
             <span className="micro-label">Courts of Galilee</span>
           )}
           <h1 className="text-2xl sm:text-3xl font-bold text-[#111315]">
-            {activeGame === 'solomon'
-              ? 'Scrolls of Solomon'
-              : activeGame === 'jericho'
-                ? 'Walls of Jericho'
-                : activeGame === 'whoami'
-                  ? 'Who Am I?'
-                  : activeGame === 'emmaus'
-                    ? 'Road to Emmaus'
-                    : 'Bible Games'}
+            {activeGame ? GAME_TITLES[activeGame] : 'Interactive Games'}
           </h1>
         </div>
 
-        <button
-          onClick={() => setLeaderboardOpen(true)}
-          className="px-4 py-2 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-xs font-semibold text-[#111315] inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
-        >
-          <Trophy className="w-3.5 h-3.5 text-[#C68728]" />
-          <span className="font-mono-code">{currentMember.talents}</span>
-          <span className="hidden sm:inline text-[#6E7178]">· Standings</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={toggleMute}
+            title={muted ? 'Unmute game sounds' : 'Mute game sounds'}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+            className="w-9 h-9 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-[#52525B] flex items-center justify-center cursor-pointer transition"
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#1F4B38]" />}
+          </button>
+
+          <button
+            onClick={() => setLeaderboardOpen(true)}
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-xs font-semibold text-[#111315] inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <Trophy className="w-3.5 h-3.5 text-[#C68728]" />
+            <span className="font-mono-code">{currentMember.talents}</span>
+          </button>
+        </div>
       </div>
 
-      {/* GALLERY LOBBY (Ultra-clean 4-tile launcher + compact Sub-Union Cup) */}
+      {/* GALLERY LOBBY */}
       {activeGame === null && (
-        <div className="space-y-6">
+        <div className="space-y-7">
+          {/* Daily Shared Campus Puzzle Strip */}
+          <button
+            onClick={() => {
+              setJerMode('daily');
+              setActiveGame('jericho');
+            }}
+            className="w-full invite-canvas rounded-[24px] p-5 flex items-center justify-between gap-4 text-left hover:shadow-md transition cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-[#111315] text-white flex items-center justify-center text-xl shrink-0">
+                🎺
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="micro-label">Daily Campus Puzzle #{dailyInfo.puzzleNumber}</span>
+                  {(currentMember.dailyStreak || 0) > 0 && (
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#B45309]">
+                      <Flame className="w-3 h-3" /> {currentMember.dailyStreak}
+                    </span>
+                  )}
+                </div>
+                <div className="text-base font-bold text-[#111315] truncate mt-0.5">
+                  Daily Walls of Jericho
+                </div>
+                <div className="text-xs text-[#6E7178]">
+                  {myDailyDone
+                    ? 'Solved today ✓ · Share your grid!'
+                    : `Same Bible word for everyone today · ${todayEntries.length} played`}
+                </div>
+              </div>
+            </div>
+            <span className="px-4 py-2 rounded-full bg-[#1F4B38] text-white text-xs font-semibold shrink-0">
+              {myDailyDone ? 'Share' : 'Play'}
+            </span>
+          </button>
+
+          {/* LIVE & MULTIPLAYER SECTION */}
+          <div className="space-y-3">
+            <span className="micro-label">Live &amp; Multiplayer</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              {/* Mount Carmel Live */}
+              <button
+                onClick={() => setActiveGame('carmel')}
+                className="min-card min-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-11 h-11 rounded-2xl bg-[#FEF2F2] flex items-center justify-center text-xl">
+                    ⚡
+                  </span>
+                  {openRoomsCount > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E8F1EC] text-[#1F4B38] text-[10px] font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#1F4B38] animate-pulse" />
+                      {openRoomsCount} Live
+                    </span>
+                  ) : (
+                    <span className="micro-label">1 Kings 18</span>
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111315]">Mount Carmel Live</h2>
+                  <p className="text-xs text-[#6E7178] mt-0.5">Kahoot-style room code arena</p>
+                </div>
+              </button>
+
+              {/* David vs Goliath 1v1 */}
+              <button
+                onClick={() => setActiveGame('duels')}
+                className="min-card min-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-11 h-11 rounded-2xl bg-[#FEF3C7] flex items-center justify-center text-xl">
+                    ⚔️
+                  </span>
+                  {incomingDuelsCount > 0 ? (
+                    <span className="px-2.5 py-1 rounded-full bg-[#B9382C] text-white text-[10px] font-bold">
+                      {incomingDuelsCount} Waiting
+                    </span>
+                  ) : (
+                    <span className="micro-label">1 Samuel 17</span>
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111315]">David vs. Goliath</h2>
+                  <p className="text-xs text-[#6E7178] mt-0.5">1v1 friend &amp; rival union duels</p>
+                </div>
+              </button>
+
+              {/* Upper Room Party (Heads-Up / Taboo) */}
+              <button
+                onClick={() => setActiveGame('headsup')}
+                className="min-card min-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-11 h-11 rounded-2xl bg-[#E8F1EC] flex items-center justify-center text-xl">
+                    🙌
+                  </span>
+                  <span className="micro-label">Table Party</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111315]">Upper Room Party</h2>
+                  <p className="text-xs text-[#6E7178] mt-0.5">60s Taboo &amp; Heads-Up</p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* SOLO & EXPLORATION SECTION */}
+          <div className="space-y-3">
+            <span className="micro-label">Explore &amp; Solo</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {[
+                { id: 'map' as GameId, emoji: '🗺️', title: 'Paul’s Journey Map', tag: 'Pinpoint biblical cities' },
+                { id: 'solomon' as GameId, emoji: '📜', title: 'Scrolls of Solomon', tag: 'Timed book trivia · 3 lifelines' },
+                { id: 'jericho' as GameId, emoji: '🧱', title: 'Walls of Jericho', tag: '7-march crumbling brick word' },
+                { id: 'whoami' as GameId, emoji: '🔍', title: 'Who Am I?', tag: '5 progressive character clues' },
+                { id: 'emmaus' as GameId, emoji: '🧭', title: 'Road to Emmaus', tag: 'Fellowship table spinner' },
+              ].map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => {
+                    if (g.id === 'jericho') setJerMode('practice');
+                    setActiveGame(g.id);
+                  }}
+                  className="min-card min-card-interactive p-4 text-left flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#F7F6F2] flex items-center justify-center text-lg shrink-0">
+                      {g.emoji}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#111315] truncate">{g.title}</div>
+                      <div className="text-[11px] text-[#6E7178] truncate">{g.tag}</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#8A8E96] group-hover:translate-x-0.5 transition shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Compact Sub-Union Cup Bar */}
           <button
             onClick={() => {
@@ -389,62 +670,41 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
               })}
             </div>
           </button>
-
-          {/* 4 Minimal Game Tiles */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[
-              {
-                id: 'solomon' as GameId,
-                emoji: '📜',
-                title: 'Scrolls of Solomon',
-                tag: 'Timed Bible book trivia · 3 lifelines',
-                ref: '1 Kings 3',
-              },
-              {
-                id: 'jericho' as GameId,
-                emoji: '🎺',
-                title: 'Walls of Jericho',
-                tag: '7-march Bible word puzzle',
-                ref: 'Joshua 6',
-              },
-              {
-                id: 'whoami' as GameId,
-                emoji: '🔍',
-                title: 'Who Am I?',
-                tag: '5 progressive character clues',
-                ref: 'Upper Room',
-              },
-              {
-                id: 'emmaus' as GameId,
-                emoji: '🧭',
-                title: 'Road to Emmaus',
-                tag: 'Icebreaker spinner for tables',
-                ref: 'Luke 24',
-              },
-            ].map((g) => (
-              <button
-                key={g.id}
-                onClick={() => setActiveGame(g.id)}
-                className="min-card min-card-interactive p-6 text-left flex items-center justify-between gap-4 cursor-pointer group"
-              >
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-13 h-13 rounded-2xl bg-[#F7F6F2] flex items-center justify-center text-2xl shrink-0">
-                    {g.emoji}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="micro-label">{g.ref}</div>
-                    <h2 className="text-lg font-bold text-[#111315] mt-0.5">{g.title}</h2>
-                    <p className="text-xs text-[#6E7178] mt-0.5 truncate">{g.tag}</p>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-[#8A8E96] group-hover:translate-x-0.5 transition shrink-0" />
-              </button>
-            ))}
-          </div>
         </div>
       )}
 
-      {/* FOCUSED GAME 1: SCROLLS OF SOLOMON */}
+      {/* NEW INTERACTIVE GAMES */}
+      {activeGame === 'carmel' && (
+        <MountCarmelLive
+          state={state}
+          currentMember={currentMember}
+          onStateUpdate={onStateUpdate}
+          onToast={onToast}
+        />
+      )}
+
+      {activeGame === 'duels' && (
+        <DavidVsGoliathDuels
+          state={state}
+          currentMember={currentMember}
+          onStateUpdate={onStateUpdate}
+          onToast={onToast}
+        />
+      )}
+
+      {activeGame === 'headsup' && (
+        <UpperRoomHeadsUp
+          onComplete={(pts, detail) => submitScore('upper_room_party', pts, detail)}
+        />
+      )}
+
+      {activeGame === 'map' && (
+        <PaulsJourneyMap
+          onComplete={(pts, detail, badge) => submitScore('pauls_journey_map', pts, detail, badge)}
+        />
+      )}
+
+      {/* SCROLLS OF SOLOMON */}
       {activeGame === 'solomon' && (
         <div className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-6 animate-enter">
           {solPhase === 'lobby' && (
@@ -492,11 +752,11 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                 {solQuestions[solIdx].question}
               </h3>
 
-              {/* Compact Lifelines */}
               <div className="flex flex-wrap gap-1.5">
                 <button
                   disabled={!lifelines.rod || solSelectedOpt !== null}
                   onClick={() => {
+                    gameSound.tap();
                     const wrong = [0, 1, 2, 3].filter((i) => i !== solQuestions[solIdx].correctIndex);
                     setSolHiddenOpts(shuffleArray(wrong).slice(0, 2));
                     setLifelines((p) => ({ ...p, rod: false }));
@@ -508,6 +768,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                 <button
                   disabled={!lifelines.sun || solSelectedOpt !== null}
                   onClick={() => {
+                    gameSound.tap();
                     setSolFrozen(true);
                     setLifelines((p) => ({ ...p, sun: false }));
                   }}
@@ -518,6 +779,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                 <button
                   disabled={!lifelines.insight || solSelectedOpt !== null}
                   onClick={() => {
+                    gameSound.tap();
                     setSolShowHint(true);
                     setLifelines((p) => ({ ...p, insight: false }));
                   }}
@@ -586,7 +848,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
               <h2 className="text-2xl font-bold">
                 {solScore} / {solQuestions.length} Correct
               </h2>
-              <p className="text-sm text-[#6E7178]">+{solTalents} Talents added to your sub-union</p>
+              <p className="text-sm text-[#6E7178]">+{solTalents} Talents added</p>
               <div className="flex justify-center gap-2 pt-2">
                 <button
                   onClick={() => startSolomon(selectedDeck)}
@@ -606,47 +868,84 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         </div>
       )}
 
-      {/* FOCUSED GAME 2: WALLS OF JERICHO */}
+      {/* WALLS OF JERICHO — DAILY CAMPUS WORDLE + ANIMATED CRUMBLING BRICKS */}
       {activeGame === 'jericho' && (
         <div className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-6 animate-enter">
-          <div className="flex items-center justify-between">
+          {/* Daily vs Practice Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex bg-[#F7F6F2] p-1 rounded-full">
+              <button
+                onClick={() => {
+                  setJerMode('daily');
+                  setJerGuessed([]);
+                  setJerRahabUsed(false);
+                  setJerSavedResult(false);
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                  jerMode === 'daily' ? 'bg-[#111315] text-white' : 'text-[#6E7178]'
+                }`}
+              >
+                Daily #{dailyInfo.puzzleNumber}
+              </button>
+              <button
+                onClick={() => {
+                  setJerMode('practice');
+                  setJerGuessed([]);
+                  setJerRahabUsed(false);
+                  setJerSavedResult(false);
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                  jerMode === 'practice' ? 'bg-[#111315] text-white' : 'text-[#6E7178]'
+                }`}
+              >
+                Practice
+              </button>
+            </div>
+
             <span className="px-3 py-1 rounded-full bg-[#F7F6F2] text-xs font-semibold text-[#52525B]">
-              {currentJericho.category}
-            </span>
-            <span className="font-mono-code text-xs font-semibold text-[#6E7178]">
-              {7 - jerMarchesUsed} marches left
+              {currentJericho.category} · {7 - jerMarchesUsed} marches left
             </span>
           </div>
 
-          {/* 7 Minimal Stone Dots */}
+          {/* 7 Animated Crumbling Stone Bricks */}
           <div className="grid grid-cols-7 gap-2">
-            {Array.from({ length: 7 }).map((_, i) => (
-              <div
-                key={i}
-                className={`h-2.5 rounded-full transition-all ${
-                  jerWon
-                    ? 'bg-[#1F4B38]'
-                    : i < jerMarchesUsed
-                      ? 'bg-[#B9382C]/35'
-                      : 'bg-[#111315]/15'
-                }`}
-              />
-            ))}
+            {Array.from({ length: 7 }).map((_, i) => {
+              const cracked = i < jerMarchesUsed;
+              const justCracked = i === jerMarchesUsed - 1 && jerLastCrackTick > 0;
+              return (
+                <div
+                  key={`${i}-${justCracked ? jerLastCrackTick : 0}`}
+                  className={`h-8 rounded-xl border flex items-center justify-center text-[11px] font-bold transition-all ${
+                    jerWon
+                      ? 'bg-[#E8F1EC] border-[#1F4B38] text-[#1F4B38] animate-brick-tumble'
+                      : cracked
+                        ? `bg-[#FEF2F2] border-[#FCA5A5] text-[#B9382C] opacity-55 ${
+                            justCracked ? 'animate-brick-crack' : ''
+                          }`
+                        : 'bg-[#EDE6D8] border-[#D5C6AF] text-[#6B5D47]'
+                  }`}
+                >
+                  {jerWon ? '✨' : cracked ? '💥' : `M${i + 1}`}
+                </div>
+              );
+            })}
           </div>
 
           <p className="text-sm text-center text-[#52525B]">{currentJericho.clue}</p>
 
-          {/* Tiles */}
+          {/* Word Tiles */}
           <div className="flex flex-wrap justify-center gap-1.5 py-2">
             {currentJericho.word.split('').map((ch, idx) => {
-              const revealed = jerGuessed.includes(ch) || jerLost;
+              const revealed = jerGuessed.includes(ch) || jerWon || jerLost;
               const isLong = currentJericho.word.length >= 9;
               return (
                 <div
                   key={idx}
                   className={`${
-                    isLong ? 'w-7 h-10 sm:w-10 sm:h-12 text-base sm:text-xl' : 'w-9 h-11 sm:w-11 sm:h-13 text-lg sm:text-2xl'
-                  } rounded-xl border flex items-center justify-center font-bold ${
+                    isLong
+                      ? 'w-7 h-10 sm:w-10 sm:h-12 text-base sm:text-xl'
+                      : 'w-9 h-11 sm:w-11 sm:h-13 text-lg sm:text-2xl'
+                  } rounded-xl border flex items-center justify-center font-bold transition ${
                     jerWon
                       ? 'bg-[#E8F1EC] border-[#1F4B38] text-[#1F4B38]'
                       : revealed
@@ -661,7 +960,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
           </div>
 
           {jerWon || jerLost ? (
-            <div className="p-5 rounded-3xl bg-[#F7F6F2] text-center space-y-3">
+            <div className="p-5 rounded-3xl bg-[#F7F6F2] text-center space-y-3.5 animate-enter">
               <div className="text-lg font-bold">
                 {jerWon ? `🎺 ${currentJericho.word}!` : currentJericho.word}
               </div>
@@ -669,17 +968,35 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                 {currentJericho.fact}{' '}
                 <span className="font-mono-code font-bold">({currentJericho.reference})</span>
               </p>
-              <button
-                onClick={() => {
-                  setJerWordIdx((i) => (i + 1) % JERICHO_WORDS.length);
-                  setJerGuessed([]);
-                  setJerRahabUsed(false);
-                  setJerSavedResult(false);
-                }}
-                className="px-5 py-2.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Next Word
-              </button>
+
+              {jerMode === 'daily' && (
+                <div className="text-base tracking-widest py-1">
+                  {myDailyDone?.grid || buildSpoilerFreeGrid(jerGuessed, currentJericho.word)}
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-center gap-2">
+                {jerMode === 'daily' && (
+                  <button
+                    onClick={handleShareDailyGrid}
+                    className="px-5 py-2.5 rounded-full bg-[#1F4B38] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Share Grid to Lounge
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setJerMode('practice');
+                    setJerWordIdx((i) => (i + 1) % JERICHO_WORDS.length);
+                    setJerGuessed([]);
+                    setJerRahabUsed(false);
+                    setJerSavedResult(false);
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Play Practice Word
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -709,7 +1026,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
                       key={letter}
                       disabled={used}
                       onClick={() => guessJerichoLetter(letter)}
-                      className={`h-11 sm:w-10 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                      className={`h-11 sm:w-10 rounded-xl text-sm font-semibold transition cursor-pointer active:scale-95 ${
                         hit
                           ? 'bg-[#1F4B38] text-white'
                           : used
@@ -727,7 +1044,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         </div>
       )}
 
-      {/* FOCUSED GAME 3: WHO AM I? */}
+      {/* WHO AM I? */}
       {activeGame === 'whoami' && (
         <div className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-5 animate-enter">
           <div className="flex items-center justify-between text-xs">
@@ -769,7 +1086,10 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
               {whoCluesShown < 5 && (
                 <div className="text-center">
                   <button
-                    onClick={() => setWhoCluesShown((c) => Math.min(5, c + 1))}
+                    onClick={() => {
+                      gameSound.tap();
+                      setWhoCluesShown((c) => Math.min(5, c + 1));
+                    }}
                     className="text-xs font-semibold text-[#6E7178] hover:text-[#111315] cursor-pointer"
                   >
                     Reveal Clue #{whoCluesShown + 1} →
@@ -799,7 +1119,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         </div>
       )}
 
-      {/* FOCUSED GAME 4: ROAD TO EMMAUS */}
+      {/* ROAD TO EMMAUS */}
       {activeGame === 'emmaus' && (
         <div className="max-w-xl mx-auto space-y-5 animate-enter">
           <div className="flex justify-center gap-2 flex-wrap">
@@ -853,11 +1173,11 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         </div>
       )}
 
-      {/* MODAL: EMMAUS SHARE ANSWER */}
+      {/* MODAL: EMMAUS SHARE */}
       <Modal
         isOpen={emmausShareOpen}
         onClose={() => setEmmausShareOpen(false)}
-        title={`Share to Galilee Lounge`}
+        title="Share to Galilee Lounge"
         subtitle={emmausPrompt.prompt}
         size="sm"
       >
@@ -880,7 +1200,7 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
         </form>
       </Modal>
 
-      {/* MODAL: SUB-UNION CUP, HALL OF HEROES & BADGES */}
+      {/* MODAL: HALL OF HEROES & SUB-UNION CUP */}
       <Modal
         isOpen={leaderboardOpen}
         onClose={() => setLeaderboardOpen(false)}

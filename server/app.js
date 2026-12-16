@@ -118,9 +118,41 @@ function sanitizeEvent(event) {
   };
 }
 
+function sanitizeLiveRoom(room) {
+  const showAnswer = room.status === 'reveal' || room.status === 'finished';
+  const rawQ = room.questions?.[room.currentIndex] || null;
+  const currentQuestion = rawQ
+    ? {
+        id: rawQ.id,
+        question: rawQ.question,
+        options: rawQ.options,
+        reference: rawQ.reference,
+        ...(showAnswer ? { correctIndex: rawQ.correctIndex } : {}),
+      }
+    : null;
+
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    hostName: room.hostName,
+    title: room.title,
+    status: room.status,
+    currentIndex: room.currentIndex,
+    totalQuestions: (room.questions || []).length,
+    questionEndsAt: room.questionEndsAt || null,
+    currentQuestion,
+    players: room.players || [],
+    reactions: (room.reactions || []).slice(-10),
+    createdAt: room.createdAt,
+  };
+}
+
 function buildPublicPayload() {
   const db = getDb();
   const { organizerPin, ...churchPublic } = db.church;
+  db.liveRooms = db.liveRooms || [];
+  db.duels = db.duels || [];
+  db.dailyCompletions = db.dailyCompletions || {};
   return {
     church: {
       ...churchPublic,
@@ -130,6 +162,12 @@ function buildPublicPayload() {
     events: db.events.map(sanitizeEvent),
     posts: db.posts,
     gameHistory: db.gameHistory.slice(0, 30),
+    liveRooms: db.liveRooms
+      .filter((r) => r.status !== 'finished')
+      .slice(0, 8)
+      .map(sanitizeLiveRoom),
+    duels: db.duels.slice(0, 25),
+    dailyCompletions: db.dailyCompletions,
   };
 }
 
@@ -1231,6 +1269,443 @@ app.post(
     res.status(201).json({
       newBadge,
       talentsTotal: member.talents,
+      state: buildPublicPayload(),
+    });
+  })
+);
+
+// ---------- MOUNT CARMEL LIVE MULTIPLAYER ROOMS ----------
+
+const BIBLICAL_ROOM_CODES = [
+  'ZION',
+  'CANA',
+  'EDEN',
+  'NEBO',
+  'SINA',
+  'EMMA',
+  'SHIL',
+  'GOSH',
+  'JOPP',
+  'BETH',
+  'CARM',
+  'MAGG',
+];
+
+function generateRoomCode(existingRooms) {
+  const used = new Set((existingRooms || []).map((r) => r.code));
+  for (const candidate of BIBLICAL_ROOM_CODES) {
+    if (!used.has(candidate)) return candidate;
+  }
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let code = '';
+  for (let i = 0; i < 4; i++) code += letters[crypto.randomInt(0, letters.length)];
+  return code;
+}
+
+app.post(
+  '/api/games/rooms',
+  wrap(async (req, res) => {
+    const { hostId, title, questions } = req.body || {};
+    const db = getDb();
+    db.liveRooms = db.liveRooms || [];
+    const host = db.members.find((m) => m.id === hostId);
+    if (!host) return res.status(404).json({ error: 'Host member not found.' });
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: 'Questions are required to start a live room.' });
+    }
+
+    const code = generateRoomCode(db.liveRooms);
+    const room = {
+      code,
+      hostId: host.id,
+      hostName: host.name,
+      title: (title || 'Mount Carmel Live Showdown').trim(),
+      status: 'lobby',
+      currentIndex: 0,
+      questionEndsAt: null,
+      questions,
+      players: [
+        {
+          memberId: host.id,
+          name: host.name,
+          union: host.union || 'Associates',
+          avatarColor: host.avatarColor,
+          score: 0,
+          streak: 0,
+          lastDelta: 0,
+          answeredIndex: null,
+        },
+      ],
+      reactions: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    db.liveRooms.unshift(room);
+    if (db.liveRooms.length > 15) db.liveRooms = db.liveRooms.slice(0, 15);
+    await saveDb();
+
+    res.status(201).json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
+  })
+);
+
+app.get('/api/games/rooms/:code', (req, res) => {
+  const db = getDb();
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const room = (db.liveRooms || []).find((r) => r.code === code);
+  if (!room) return res.status(404).json({ error: `Room "${code}" not found.` });
+
+  // Auto-reveal if countdown expired during question phase
+  if (
+    room.status === 'question' &&
+    room.questionEndsAt &&
+    Date.now() >= new Date(room.questionEndsAt).getTime()
+  ) {
+    room.status = 'reveal';
+  }
+  res.json({ room: sanitizeLiveRoom(room) });
+});
+
+app.post(
+  '/api/games/rooms/:code/join',
+  wrap(async (req, res) => {
+    const { memberId } = req.body || {};
+    const db = getDb();
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: `Room "${code}" not found.` });
+
+    const member = db.members.find((m) => m.id === memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found.' });
+
+    if (!room.players.some((p) => p.memberId === member.id)) {
+      room.players.push({
+        memberId: member.id,
+        name: member.name,
+        union: member.union || 'Associates',
+        avatarColor: member.avatarColor,
+        score: 0,
+        streak: 0,
+        lastDelta: 0,
+        answeredIndex: null,
+      });
+      await saveDb();
+    }
+
+    res.json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
+  })
+);
+
+app.post(
+  '/api/games/rooms/:code/start',
+  wrap(async (req, res) => {
+    const { hostId } = req.body || {};
+    const db = getDb();
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.hostId !== hostId) {
+      return res.status(403).json({ error: 'Only the room host can start the round.' });
+    }
+
+    room.status = 'question';
+    room.currentIndex = 0;
+    room.questionEndsAt = new Date(Date.now() + 20000).toISOString();
+    for (const p of room.players) {
+      p.answeredIndex = null;
+      p.lastDelta = 0;
+    }
+    await saveDb();
+    res.json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
+  })
+);
+
+app.post(
+  '/api/games/rooms/:code/answer',
+  wrap(async (req, res) => {
+    const { memberId, optionIndex } = req.body || {};
+    const db = getDb();
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.status !== 'question') {
+      return res.json({ room: sanitizeLiveRoom(room) });
+    }
+
+    const player = room.players.find((p) => p.memberId === memberId);
+    if (!player || player.answeredIndex !== null) {
+      return res.json({ room: sanitizeLiveRoom(room) });
+    }
+
+    const q = room.questions[room.currentIndex];
+    player.answeredIndex = Number(optionIndex);
+
+    if (player.answeredIndex === q.correctIndex) {
+      const remainingMs = Math.max(
+        0,
+        new Date(room.questionEndsAt || Date.now()).getTime() - Date.now()
+      );
+      const speedBonus = Math.round((remainingMs / 20000) * 60);
+      player.streak = (player.streak || 0) + 1;
+      const streakBonus = player.streak >= 2 ? 20 : 0;
+      const delta = 100 + speedBonus + streakBonus;
+      player.score += delta;
+      player.lastDelta = delta;
+    } else {
+      player.streak = 0;
+      player.lastDelta = 0;
+    }
+
+    // Auto-reveal if every joined player has answered!
+    if (room.players.every((p) => p.answeredIndex !== null)) {
+      room.status = 'reveal';
+    }
+
+    await saveDb();
+    res.json({ room: sanitizeLiveRoom(room) });
+  })
+);
+
+app.post(
+  '/api/games/rooms/:code/next',
+  wrap(async (req, res) => {
+    const { hostId } = req.body || {};
+    const db = getDb();
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.hostId !== hostId) {
+      return res.status(403).json({ error: 'Only the host can advance the room.' });
+    }
+
+    if (room.status === 'question') {
+      room.status = 'reveal';
+    } else if (room.status === 'reveal') {
+      if (room.currentIndex + 1 < room.questions.length) {
+        room.currentIndex += 1;
+        room.status = 'question';
+        room.questionEndsAt = new Date(Date.now() + 20000).toISOString();
+        for (const p of room.players) {
+          p.answeredIndex = null;
+          p.lastDelta = 0;
+        }
+      } else {
+        room.status = 'finished';
+        room.questionEndsAt = null;
+        // Award real Talents & Elijah's Fire badge to every participant!
+        const sorted = [...room.players].sort((a, b) => b.score - a.score);
+        for (let i = 0; i < sorted.length; i++) {
+          const p = sorted[i];
+          const member = db.members.find((m) => m.id === p.memberId);
+          if (member) {
+            const reward = Math.max(25, Math.round(p.score / 5) + (i === 0 ? 40 : 0));
+            member.talents = (member.talents || 0) + reward;
+            member.gamesPlayed = (member.gamesPlayed || 0) + 1;
+            awardBadge(member, 'elijah_fire');
+          }
+        }
+        const winner = sorted[0];
+        if (winner) {
+          db.gameHistory.unshift({
+            id: makeId('gh'),
+            memberId: winner.memberId,
+            memberName: winner.name,
+            memberUnion: winner.union,
+            game: 'mount_carmel_live',
+            detail: `Won Mount Carmel Live (${room.code}) with ${winner.score} pts!`,
+            talentsEarned: Math.max(40, Math.round(winner.score / 5) + 40),
+            createdAt: new Date().toISOString(),
+          });
+        }
+        addNehemiahStones(20);
+      }
+    }
+
+    await saveDb();
+    res.json({ room: sanitizeLiveRoom(room), state: buildPublicPayload() });
+  })
+);
+
+app.post(
+  '/api/games/rooms/:code/react',
+  wrap(async (req, res) => {
+    const { memberId, emoji } = req.body || {};
+    const db = getDb();
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = (db.liveRooms || []).find((r) => r.code === code);
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    const member = db.members.find((m) => m.id === memberId);
+
+    room.reactions = room.reactions || [];
+    room.reactions.push({
+      id: makeId('rx'),
+      emoji: String(emoji || '🔥').slice(0, 4),
+      memberName: member?.name?.split(' ').slice(-1)[0] || 'Player',
+      createdAt: new Date().toISOString(),
+    });
+    if (room.reactions.length > 16) room.reactions = room.reactions.slice(-16);
+    await saveDb();
+    res.json({ room: sanitizeLiveRoom(room) });
+  })
+);
+
+// ---------- DAVID VS GOLIATH 1V1 DUELS ----------
+
+app.post(
+  '/api/games/duels',
+  wrap(async (req, res) => {
+    const { challengerId, opponentId, questionIds, challengerScore, challengerTimeMs } =
+      req.body || {};
+    const db = getDb();
+    db.duels = db.duels || [];
+    const challenger = db.members.find((m) => m.id === challengerId);
+    const opponent = db.members.find((m) => m.id === opponentId);
+    if (!challenger || !opponent) return res.status(404).json({ error: 'Member not found.' });
+    if (challenger.id === opponent.id) {
+      return res.status(400).json({ error: 'Pick another church member to challenge!' });
+    }
+
+    const duel = {
+      id: makeId('duel'),
+      challengerId: challenger.id,
+      challengerName: challenger.name,
+      challengerUnion: challenger.union || 'Associates',
+      challengerColor: challenger.avatarColor,
+      opponentId: opponent.id,
+      opponentName: opponent.name,
+      opponentUnion: opponent.union || 'Associates',
+      opponentColor: opponent.avatarColor,
+      questionIds: Array.isArray(questionIds) ? questionIds : [],
+      challengerScore: Number(challengerScore) || 0,
+      challengerTimeMs: Number(challengerTimeMs) || 30000,
+      opponentScore: null,
+      opponentTimeMs: null,
+      status: 'pending',
+      winnerId: null,
+      createdAt: new Date().toISOString(),
+      completedAt: null,
+    };
+
+    db.duels.unshift(duel);
+    challenger.talents = (challenger.talents || 0) + 15;
+    addNehemiahStones(5);
+    await saveDb();
+    res.status(201).json({ duel, state: buildPublicPayload() });
+  })
+);
+
+app.post(
+  '/api/games/duels/:id/complete',
+  wrap(async (req, res) => {
+    const { opponentId, opponentScore, opponentTimeMs } = req.body || {};
+    const db = getDb();
+    const duel = (db.duels || []).find((d) => d.id === req.params.id);
+    if (!duel) return res.status(404).json({ error: 'Duel not found.' });
+    if (duel.status === 'completed') {
+      return res.json({ winnerId: duel.winnerId, state: buildPublicPayload() });
+    }
+
+    duel.opponentScore = Number(opponentScore) || 0;
+    duel.opponentTimeMs = Number(opponentTimeMs) || 30000;
+    duel.status = 'completed';
+    duel.completedAt = new Date().toISOString();
+
+    if (duel.opponentScore > duel.challengerScore) {
+      duel.winnerId = duel.opponentId;
+    } else if (duel.challengerScore > duel.opponentScore) {
+      duel.winnerId = duel.challengerId;
+    } else if (duel.opponentTimeMs < duel.challengerTimeMs) {
+      duel.winnerId = duel.opponentId;
+    } else if (duel.challengerTimeMs < duel.opponentTimeMs) {
+      duel.winnerId = duel.challengerId;
+    } else {
+      duel.winnerId = 'tie';
+    }
+
+    const challenger = db.members.find((m) => m.id === duel.challengerId);
+    const opponent = db.members.find((m) => m.id === (opponentId || duel.opponentId));
+
+    if (duel.winnerId === 'tie') {
+      if (challenger) challenger.talents += 25;
+      if (opponent) opponent.talents += 25;
+    } else {
+      const winner = duel.winnerId === duel.challengerId ? challenger : opponent;
+      const runnerUp = duel.winnerId === duel.challengerId ? opponent : challenger;
+      if (winner) {
+        winner.talents = (winner.talents || 0) + 55;
+        winner.gamesPlayed = (winner.gamesPlayed || 0) + 1;
+        awardBadge(winner, 'david_sling');
+        db.gameHistory.unshift({
+          id: makeId('gh'),
+          memberId: winner.id,
+          memberName: winner.name,
+          memberUnion: winner.union,
+          game: 'david_vs_goliath',
+          detail: `Won 1v1 Duel vs ${runnerUp?.name || 'rival'} (${duel.challengerScore}–${duel.opponentScore})`,
+          talentsEarned: 55,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (runnerUp) {
+        runnerUp.talents = (runnerUp.talents || 0) + 15;
+        runnerUp.gamesPlayed = (runnerUp.gamesPlayed || 0) + 1;
+      }
+    }
+
+    addNehemiahStones(12);
+    await saveDb();
+    res.json({ winnerId: duel.winnerId, state: buildPublicPayload() });
+  })
+);
+
+// ---------- DAILY SHARED PUZZLE (DAILY JERICHO STREAK) ----------
+
+app.post(
+  '/api/games/daily',
+  wrap(async (req, res) => {
+    const { memberId, dateKey, won, marchesUsed, grid, talentsEarned } = req.body || {};
+    const db = getDb();
+    db.dailyCompletions = db.dailyCompletions || {};
+    const member = db.members.find((m) => m.id === memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found.' });
+
+    const day = String(dateKey || new Date().toISOString().split('T')[0]);
+    db.dailyCompletions[day] = db.dailyCompletions[day] || [];
+
+    const alreadyDone = db.dailyCompletions[day].some((e) => e.memberId === member.id);
+    if (!alreadyDone) {
+      db.dailyCompletions[day].push({
+        memberId: member.id,
+        memberName: member.name,
+        union: member.union || 'Associates',
+        won: Boolean(won),
+        marchesUsed: Number(marchesUsed) || 0,
+        grid: String(grid || ''),
+        createdAt: new Date().toISOString(),
+      });
+
+      // Update streak cleanly
+      const yesterday = new Date(new Date(`${day}T00:00:00Z`).getTime() - 86400000)
+        .toISOString()
+        .split('T')[0];
+      if (won) {
+        member.dailyStreak =
+          member.lastDailyDate === yesterday ? (member.dailyStreak || 0) + 1 : 1;
+        member.lastDailyDate = day;
+        awardBadge(member, 'joshua_trumpet');
+      } else {
+        member.dailyStreak = 0;
+        member.lastDailyDate = day;
+      }
+
+      const pts = Math.max(10, Math.min(120, Number(talentsEarned) || 0));
+      member.talents = (member.talents || 0) + pts;
+      member.gamesPlayed = (member.gamesPlayed || 0) + 1;
+      addNehemiahStones(10);
+      await saveDb();
+    }
+
+    res.status(201).json({
+      streak: member.dailyStreak || 0,
       state: buildPublicPayload(),
     });
   })
