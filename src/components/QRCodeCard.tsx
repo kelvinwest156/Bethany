@@ -18,6 +18,13 @@ export function buildRoomJoinUrl(code: string): string {
   return `${origin}${cleanPath}/?joinPin=${encodeURIComponent(code)}`;
 }
 
+export function buildRoomWatchUrl(code: string): string {
+  if (typeof window === 'undefined') return `/?watchPin=${code}`;
+  const origin = window.location.origin;
+  const cleanPath = window.location.pathname.replace(/\/+$/, '');
+  return `${origin}${cleanPath}/?watchPin=${encodeURIComponent(code)}`;
+}
+
 interface QRCodeCardProps {
   code: string;
   gateName: string;

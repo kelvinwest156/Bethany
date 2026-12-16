@@ -9,6 +9,7 @@ import {
   Plus,
   Sparkles,
   Trophy,
+  Tv,
 } from 'lucide-react';
 import type { ActiveTab, AppState, Member, SubUnionId } from '../types';
 import { getBiblicalRank, getNehemiahGate } from '../data/bibleContent';
@@ -23,6 +24,7 @@ interface CourtyardHomeProps {
   currentMember: Member;
   onNavigate: (tab: ActiveTab, eventId?: string) => void;
   onOpenCreateEvent: () => void;
+  onWatchLiveRoom?: (pin: string) => void;
 }
 
 export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
@@ -30,6 +32,7 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
   currentMember,
   onNavigate,
   onOpenCreateEvent,
+  onWatchLiveRoom,
 }) => {
   const [verseOpen, setVerseOpen] = useState(false);
   const [selectedUnionModal, setSelectedUnionModal] = useState<SubUnionId | null>(null);
@@ -76,6 +79,11 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
     ? unionStats.find((u) => u.meta.id === selectedUnionModal) || null
     : null;
 
+  const ongoingLiveRoom =
+    (state.liveRooms || []).find((r) => r.status === 'question' || r.status === 'reveal') ||
+    (state.liveRooms || [])[0] ||
+    null;
+
   return (
     <div className="space-y-8 sm:space-y-10 animate-enter">
       {/* Minimal Open Header — Zero Box Clutter */}
@@ -112,6 +120,40 @@ export const CourtyardHome: React.FC<CourtyardHomeProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Minimal Live Game Spectator Strip (All Sub-Unions Can Watch) */}
+      {ongoingLiveRoom && onWatchLiveRoom && (
+        <button
+          type="button"
+          onClick={() => onWatchLiveRoom(ongoingLiveRoom.code)}
+          className="w-full min-card min-card-interactive px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#FEF2F2] text-[#B9382C] flex items-center justify-center shrink-0">
+              <Tv className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#B9382C]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#B9382C] animate-pulse" />
+                  {ongoingLiveRoom.status === 'lobby' ? 'Live Lobby' : 'Ongoing Game'}
+                </span>
+                {ongoingLiveRoom.restrictedUnion && (
+                  <span className="text-[10px] font-semibold text-[#92400E] bg-[#FEF3C7] px-2 py-0.5 rounded-full">
+                    {ongoingLiveRoom.restrictedUnion} Only · Watchable
+                  </span>
+                )}
+              </div>
+              <div className="text-xs sm:text-sm font-bold text-[#111315] truncate mt-0.5">
+                {ongoingLiveRoom.title}
+              </div>
+            </div>
+          </div>
+          <span className="px-3.5 py-1.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+            Watch Live <ArrowRight className="w-3 h-3" />
+          </span>
+        </button>
+      )}
 
       {/* Luma / Apple-Invites Featured Exchange Card */}
       {featuredExchange && featuredExchange.giftExchange && (

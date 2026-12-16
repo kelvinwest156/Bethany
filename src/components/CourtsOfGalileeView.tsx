@@ -18,6 +18,8 @@ import {
   VolumeX,
   Flame,
   Share2,
+  Tv,
+  Lock,
 } from 'lucide-react';
 import type { AppState, Member } from '../types';
 import { api } from '../api';
@@ -49,6 +51,8 @@ interface CourtsOfGalileeViewProps {
   currentMember: Member;
   pendingJoinPin?: string | null;
   onClearJoinPin?: () => void;
+  pendingWatchPin?: string | null;
+  onClearWatchPin?: () => void;
   onStateUpdate: (state: AppState) => void;
   onToast: (msg: string) => void;
 }
@@ -86,21 +90,24 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
   currentMember,
   pendingJoinPin,
   onClearJoinPin,
+  pendingWatchPin,
+  onClearWatchPin,
   onStateUpdate,
   onToast,
 }) => {
   const [activeGame, setActiveGame] = useState<GameId | null>(() =>
-    pendingJoinPin ? 'carmel' : null
+    pendingJoinPin || pendingWatchPin ? 'carmel' : null
   );
+  const [localWatchPin, setLocalWatchPin] = useState<string | null>(null);
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardTab, setLeaderboardTab] = useState<'cup' | 'heroes' | 'badges'>('cup');
 
   useEffect(() => {
-    if (pendingJoinPin) {
+    if (pendingJoinPin || pendingWatchPin) {
       setActiveGame('carmel');
     }
-  }, [pendingJoinPin]);
+  }, [pendingJoinPin, pendingWatchPin]);
 
   // Daily Shared Jericho Word info
   const dailyInfo = getDailyJerichoInfo();
@@ -542,6 +549,62 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
             </span>
           </button>
 
+          {/* Live Spectator Broadcasts Strip (All Sub-Unions Can Watch!) */}
+          {state.liveRooms && state.liveRooms.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="micro-label">Watch Live Dashboards</span>
+                <span className="text-[11px] font-semibold text-[#6E7178]">
+                  Open to all sub-unions
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {state.liveRooms.slice(0, 4).map((r) => (
+                  <button
+                    key={r.code}
+                    type="button"
+                    onClick={() => {
+                      setLocalWatchPin(r.code);
+                      setActiveGame('carmel');
+                    }}
+                    className="min-card min-card-interactive p-3.5 text-left flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          r.status === 'lobby'
+                            ? 'bg-[#E8F1EC] text-[#1F4B38]'
+                            : 'bg-[#FEF2F2] text-[#B9382C]'
+                        }`}
+                      >
+                        <Tv className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-[#111315] truncate">
+                            {r.title}
+                          </span>
+                          {r.restrictedUnion && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[9px] font-bold shrink-0">
+                              <Lock className="w-2.5 h-2.5" /> {r.restrictedUnion}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#6E7178] truncate">
+                          {r.status === 'lobby' ? 'Lobby' : 'Live Rankings'} · {r.players.length}{' '}
+                          players
+                        </div>
+                      </div>
+                    </div>
+                    <span className="px-3 py-1.5 rounded-full bg-[#111315] text-white text-[11px] font-semibold shrink-0">
+                      Watch
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* LIVE & MULTIPLAYER SECTION */}
           <div className="space-y-3">
             <span className="micro-label">Live &amp; Multiplayer</span>
@@ -692,6 +755,11 @@ export const CourtsOfGalileeView: React.FC<CourtsOfGalileeViewProps> = ({
           currentMember={currentMember}
           initialJoinPin={pendingJoinPin}
           onConsumedJoinPin={onClearJoinPin}
+          initialWatchPin={pendingWatchPin || localWatchPin}
+          onConsumedWatchPin={() => {
+            onClearWatchPin?.();
+            setLocalWatchPin(null);
+          }}
           onStateUpdate={onStateUpdate}
           onToast={onToast}
         />

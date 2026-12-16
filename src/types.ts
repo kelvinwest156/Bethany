@@ -261,6 +261,7 @@ export interface LiveRoom {
   hostId: string;
   hostName: string;
   hostUnion: HostScope;
+  restrictedUnion: SubUnionId | null; // When set, only members of this sub-union may join as players (all unions can watch!)
   title: string;
   mode: LiveRoomMode;
   visibility: LiveRoomVisibility;

@@ -21,6 +21,9 @@ import {
   Flame,
   Eye,
   Sparkles,
+  Tv,
+  ExternalLink,
+  Shield,
 } from 'lucide-react';
 import type {
   AppState,
@@ -29,6 +32,7 @@ import type {
   LiveRoomMode,
   LiveRoomVisibility,
   Member,
+  SubUnionId,
 } from '../../types';
 import { api } from '../../api';
 import { SOLOMON_DECKS, SOLOMON_QUESTIONS, WHO_AM_I_MYSTERIES } from '../../data/bibleContent';
@@ -38,13 +42,16 @@ import { Avatar } from '../Avatar';
 import { AvatarStack } from '../AvatarStack';
 import { UnionBadge } from '../UnionBadge';
 import { Modal } from '../Modal';
-import { QRCodeCard, formatRoomPin } from '../QRCodeCard';
+import { QRCodeCard, buildRoomWatchUrl, formatRoomPin } from '../QRCodeCard';
+import { LiveRoomDashboard } from './LiveRoomDashboard';
 
 interface MountCarmelLiveProps {
   state: AppState;
   currentMember: Member;
   initialJoinPin?: string | null;
   onConsumedJoinPin?: () => void;
+  initialWatchPin?: string | null;
+  onConsumedWatchPin?: () => void;
   onStateUpdate: (state: AppState) => void;
   onToast: (msg: string) => void;
 }
@@ -100,10 +107,14 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
   currentMember,
   initialJoinPin,
   onConsumedJoinPin,
+  initialWatchPin,
+  onConsumedWatchPin,
   onStateUpdate,
   onToast,
 }) => {
   const [room, setRoom] = useState<LiveRoom | null>(null);
+  const [watchingCode, setWatchingCode] = useState<string | null>(null);
+  const [watchingInitialRoom, setWatchingInitialRoom] = useState<LiveRoom | null>(null);
   const [joinPinInput, setJoinPinInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(20);
@@ -124,10 +135,12 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
   const [hostMode, setHostMode] = useState<LiveRoomMode>('trivia');
   const [hostVisibility, setHostVisibility] = useState<LiveRoomVisibility>('open');
   const [hostUnion, setHostUnion] = useState<HostScope>(currentMember.union || 'ALL');
+  const [restrictToHostUnion, setRestrictToHostUnion] = useState<boolean>(false);
   const [deckId, setDeckId] = useState<string>('all');
   const [questionCount, setQuestionCount] = useState<number>(5);
 
   const consumedPinRef = useRef<string | null>(null);
+  const consumedWatchRef = useRef<string | null>(null);
 
   // Sync discovered rooms baseline from bootstrap when no filters active
   useEffect(() => {
@@ -188,7 +201,14 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
             : `Joined "${res.room.title}" · PIN ${formatRoomPin(res.room.code)}`
         );
       } catch (err) {
-        onToast(err instanceof Error ? err.message : 'Room PIN not found.');
+        const apiErr = err as Error & { restrictedUnion?: string; canWatch?: boolean };
+        if (apiErr?.canWatch) {
+          onToast(apiErr.message);
+          setWatchingCode(clean);
+          setWatchingInitialRoom(null);
+        } else {
+          onToast(apiErr instanceof Error ? apiErr.message : 'Room PIN not found.');
+        }
       } finally {
         setBusy(false);
       }
@@ -206,6 +226,19 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
       onConsumedJoinPin?.();
     });
   }, [initialJoinPin, handleJoinRoom, onConsumedJoinPin]);
+
+  // Deep-link Live Spectator Dashboard when arriving with ?watchPin=XXXXXX
+  useEffect(() => {
+    if (!initialWatchPin) return;
+    const clean = initialWatchPin.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (!clean || consumedWatchRef.current === clean) return;
+    consumedWatchRef.current = clean;
+    setWatchingCode(clean);
+    setWatchingInitialRoom(
+      (state.liveRooms || []).find((r) => r.code === clean) || null
+    );
+    onConsumedWatchPin?.();
+  }, [initialWatchPin, onConsumedWatchPin, state.liveRooms]);
 
   // Live poll while inside an active room (every 1.5s)
   const pollRoom = useCallback(async (code: string) => {
@@ -299,22 +332,29 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
           hostMode === 'blitz' ? `${deckLabel} 12s Blitz` : `${deckLabel} Showdown`;
       }
 
+      const restrictedUnion: SubUnionId | null =
+        hostUnion !== 'ALL' && restrictToHostUnion ? (hostUnion as SubUnionId) : null;
+
       const res = await api.createLiveRoom({
         hostId: currentMember.id,
         title: hostTitle.trim() || defaultTitle,
         mode: hostMode,
         visibility: hostVisibility,
         hostUnion,
+        restrictedUnion,
         questions: picked,
       });
 
       setRoom(res.room);
       setHostModalOpen(false);
       setHostTitle('');
+      setRestrictToHostUnion(false);
       onStateUpdate(res.state);
       gameSound.pinDrop();
       onToast(
-        `${res.room.gateName} is live! PIN ${formatRoomPin(res.room.code)} · Show QR to invite.`
+        restrictedUnion
+          ? `${res.room.gateName} (${restrictedUnion} Only) is live! PIN ${formatRoomPin(res.room.code)}`
+          : `${res.room.gateName} is live! PIN ${formatRoomPin(res.room.code)} · Show QR to invite.`
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not create room.');
@@ -413,6 +453,37 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
     }
   }
 
+  async function handleCopyWatchLink(targetCode: string) {
+    const url = buildRoomWatchUrl(targetCode);
+    try {
+      await navigator.clipboard.writeText(url);
+      onToast('Live Dashboard projector link copied! Share it or open on the main screen.');
+    } catch {
+      onToast(url);
+    }
+  }
+
+  // ---------- LIVE SPECTATOR / PROJECTOR DASHBOARD VIEW ----------
+  if (watchingCode) {
+    return (
+      <LiveRoomDashboard
+        code={watchingCode}
+        initialRoom={watchingInitialRoom}
+        currentMember={currentMember}
+        onExit={() => {
+          setWatchingCode(null);
+          setWatchingInitialRoom(null);
+        }}
+        onJoinAsPlayer={(pin) => {
+          setWatchingCode(null);
+          setWatchingInitialRoom(null);
+          handleJoinRoom(pin);
+        }}
+        onToast={onToast}
+      />
+    );
+  }
+
   // ---------- ENTRY SCREEN (JOIN BY PIN, HOST MODAL & SEARCH OPENED ROOMS) ----------
   if (!room) {
     const cleanPinDigits = joinPinInput.replace(/[^A-Za-z0-9]/g, '');
@@ -433,6 +504,7 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
               type="button"
               onClick={() => {
                 setHostUnion(currentMember.union || 'ALL');
+                setRestrictToHostUnion(false);
                 setHostModalOpen(true);
               }}
               className="px-4 py-2.5 rounded-full bg-[#111315] hover:bg-[#27272A] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-sm"
@@ -446,9 +518,9 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
               e.preventDefault();
               handleJoinRoom();
             }}
-            className="flex items-center gap-2"
+            className="flex flex-wrap sm:flex-nowrap items-center gap-2"
           >
-            <div className="relative flex-1">
+            <div className="relative flex-1 min-w-[160px]">
               <input
                 type="text"
                 inputMode="numeric"
@@ -463,13 +535,26 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                 className="w-full px-4 py-3 bg-[#F7F6F2] rounded-2xl text-center font-mono-code text-base font-bold tracking-[0.2em] text-[#111315] placeholder:text-[#8A8E96]/70 focus:outline-none focus:ring-2 focus:ring-[#1F4B38]/20"
               />
             </div>
-            <button
-              type="submit"
-              disabled={busy || cleanPinDigits.length < 4}
-              className="px-6 py-3 rounded-2xl bg-[#1F4B38] hover:bg-[#173A2B] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 shrink-0"
-            >
-              Join <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                disabled={busy || cleanPinDigits.length < 4}
+                onClick={() => {
+                  setWatchingCode(cleanPinDigits);
+                  setWatchingInitialRoom(null);
+                }}
+                className="flex-1 sm:flex-initial px-4 py-3 rounded-2xl bg-[#F7F6F2] hover:bg-[#EFECE6] text-[#111315] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-40 shrink-0"
+              >
+                <Tv className="w-3.5 h-3.5 text-[#1F4B38]" /> Watch
+              </button>
+              <button
+                type="submit"
+                disabled={busy || cleanPinDigits.length < 4}
+                className="flex-1 sm:flex-initial px-6 py-3 rounded-2xl bg-[#1F4B38] hover:bg-[#173A2B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-40 shrink-0"
+              >
+                Join <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </form>
         </div>
 
@@ -573,48 +658,61 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
               {discoveredRooms.map((r) => {
                 const modeInfo = MODE_META[r.mode || 'trivia'] || MODE_META.trivia;
                 const isLobby = r.status === 'lobby';
+                const isPrivate = r.visibility === 'private';
+                const isUnionRestricted = Boolean(
+                  r.restrictedUnion && currentMember.union !== r.restrictedUnion
+                );
+                const canDirectJoin =
+                  !r.locked &&
+                  !isUnionRestricted &&
+                  (!isPrivate || r.hostId === currentMember.id || r.restrictedUnion === currentMember.union);
+
                 return (
                   <div
                     key={r.code}
                     className="min-card min-card-interactive p-5 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-3">
-                      {/* Status + Mode + Lock */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            isLobby
-                              ? 'bg-[#E8F1EC] text-[#1F4B38]'
-                              : 'bg-[#FEF3C7] text-[#92400E]'
-                          }`}
-                        >
+                      {/* Status + Mode + Restriction */}
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span
-                            className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                              isLobby ? 'bg-[#1F4B38]' : 'bg-[#D97706]'
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              isLobby
+                                ? 'bg-[#E8F1EC] text-[#1F4B38]'
+                                : 'bg-[#FEF2F2] text-[#B9382C]'
                             }`}
-                          />
-                          {isLobby ? 'Open Lobby' : 'In Play'}
-                        </span>
-
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-bold"
-                            style={{
-                              backgroundColor: modeInfo.badgeBg,
-                              color: modeInfo.badgeText,
-                            }}
                           >
-                            {modeInfo.emoji} {modeInfo.short}
-                          </span>
-                          {r.locked && (
                             <span
-                              title="Lobby locked by host"
-                              className="w-5 h-5 rounded-full bg-[#FEF2F2] text-[#B9382C] flex items-center justify-center"
-                            >
-                              <Lock className="w-3 h-3" />
+                              className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                                isLobby ? 'bg-[#1F4B38]' : 'bg-[#B9382C]'
+                              }`}
+                            />
+                            {isLobby ? 'Open Lobby' : 'Live Now'}
+                          </span>
+
+                          {r.restrictedUnion && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold">
+                              <Lock className="w-2.5 h-2.5" /> {r.restrictedUnion} Only
+                            </span>
+                          )}
+
+                          {isPrivate && !r.restrictedUnion && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F7F6F2] text-[#6E7178] text-[10px] font-bold">
+                              <Lock className="w-2.5 h-2.5" /> Private
                             </span>
                           )}
                         </div>
+
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                          style={{
+                            backgroundColor: modeInfo.badgeBg,
+                            color: modeInfo.badgeText,
+                          }}
+                        >
+                          {modeInfo.emoji} {modeInfo.short}
+                        </span>
                       </div>
 
                       {/* Title + Biblical Gate + Host */}
@@ -637,7 +735,7 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                       </div>
                     </div>
 
-                    {/* Footer: Players + PIN + Join Button */}
+                    {/* Footer: Players + PIN + Watch & Join Buttons */}
                     <div className="flex items-center justify-between gap-2 pt-3 border-t border-black/[0.05]">
                       <div className="flex items-center gap-2 min-w-0">
                         <AvatarStack
@@ -650,19 +748,38 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                           size="xs"
                         />
                         <span className="font-mono-code text-[11px] font-bold text-[#6E7178]">
-                          {formatRoomPin(r.code)}
+                          {isPrivate && isUnionRestricted ? 'Watch Only' : formatRoomPin(r.code)}
                         </span>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busy || r.locked}
-                        onClick={() => handleJoinRoom(r.code)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#111315] hover:bg-[#1F4B38] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-40 shrink-0"
-                      >
-                        {r.locked ? 'Locked' : 'Join'}
-                        {!r.locked && <ArrowRight className="w-3 h-3" />}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWatchingCode(r.code);
+                            setWatchingInitialRoom(r);
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                            !canDirectJoin
+                              ? 'bg-[#111315] hover:bg-[#1F4B38] text-white'
+                              : 'bg-[#F7F6F2] hover:bg-[#EFECE6] text-[#111315]'
+                          }`}
+                        >
+                          <Tv className="w-3 h-3" />
+                          {!canDirectJoin ? 'Watch Live' : 'Watch'}
+                        </button>
+
+                        {canDirectJoin && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleJoinRoom(r.code)}
+                            className="px-3.5 py-1.5 rounded-full bg-[#111315] hover:bg-[#1F4B38] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-40"
+                          >
+                            Join <ArrowRight className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -821,7 +938,10 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                     <button
                       key={scope}
                       type="button"
-                      onClick={() => setHostUnion(scope)}
+                      onClick={() => {
+                        setHostUnion(scope);
+                        if (scope === 'ALL') setRestrictToHostUnion(false);
+                      }}
                       className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer transition ${
                         active
                           ? 'bg-[#111315] text-white'
@@ -857,7 +977,10 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setHostVisibility('private')}
+                  onClick={() => {
+                    setHostVisibility('private');
+                    if (hostUnion !== 'ALL') setRestrictToHostUnion(true);
+                  }}
                   className={`p-3 rounded-2xl border text-left transition cursor-pointer flex items-start gap-2.5 ${
                     hostVisibility === 'private'
                       ? 'bg-[#FEF3C7] border-[#D97706] text-[#111315]'
@@ -867,11 +990,55 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                   <Lock className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-bold text-[#111315]">Private Invite</div>
-                    <div className="text-[10px] text-[#6E7178]">QR code &amp; PIN only</div>
+                    <div className="text-[10px] text-[#6E7178]">QR &amp; PIN · Spectators watch</div>
                   </div>
                 </button>
               </div>
             </div>
+
+            {/* Sub-Union Player Restriction (when hosted by a specific sub-union) */}
+            {hostUnion !== 'ALL' && (
+              <div className="space-y-1.5">
+                <label className="micro-label block">Who Can Join as Players</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRestrictToHostUnion(false)}
+                    className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                      !restrictToHostUnion
+                        ? 'bg-[#111315] text-white border-[#111315]'
+                        : 'bg-[#F7F6F2] text-[#111315] border-transparent'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">All Sub-Unions</div>
+                    <div
+                      className={`text-[10px] mt-0.5 ${
+                        !restrictToHostUnion ? 'text-white/75' : 'text-[#6E7178]'
+                      }`}
+                    >
+                      Any PU member can play
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRestrictToHostUnion(true)}
+                    className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                      restrictToHostUnion
+                        ? 'bg-[#FEF3C7] border-[#D97706] text-[#111315]'
+                        : 'bg-[#F7F6F2] text-[#111315] border-transparent'
+                    }`}
+                  >
+                    <div className="text-xs font-bold flex items-center gap-1">
+                      <Shield className="w-3.5 h-3.5 text-[#B45309]" /> {hostUnion} Only
+                    </div>
+                    <div className="text-[10px] text-[#6E7178] mt-0.5">
+                      Other unions watch live only
+                    </div>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -928,6 +1095,26 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
             <QrCode className="w-3.5 h-3.5" /> Invite QR
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setWatchingCode(room.code);
+              setWatchingInitialRoom(room);
+            }}
+            className="px-3 py-1.5 rounded-full bg-[#E8F1EC] hover:bg-[#D7E8DF] text-[#1F4B38] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <Tv className="w-3.5 h-3.5" /> Live Dashboard
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleCopyWatchLink(room.code)}
+            title="Copy Projector Live Dashboard Link"
+            className="px-3 py-1.5 rounded-full bg-white hover:bg-[#EFECE6] border border-black/[0.06] text-[#6E7178] hover:text-[#111315] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+          >
+            <ExternalLink className="w-3 h-3" /> Projector Link
+          </button>
+
           <span className="text-xs text-[#6E7178] inline-flex items-center gap-1">
             <Users className="w-3.5 h-3.5" /> {room.players.length}
           </span>
@@ -957,6 +1144,11 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
                 <span className="text-[11px] font-mono-code text-[#6E7178]">
                   {room.totalQuestions} rounds · {totalSeconds}s
                 </span>
+                {room.restrictedUnion && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold inline-flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" /> {room.restrictedUnion} Players Only
+                  </span>
+                )}
               </div>
               <h2 className="text-xl sm:text-2xl font-bold text-[#111315]">{room.title}</h2>
               <p className="text-xs text-[#6E7178]">Hosted by {room.hostName}</p>
@@ -1308,14 +1500,38 @@ export const MountCarmelLive: React.FC<MountCarmelLiveProps> = ({
         subtitle="Scan with any phone camera to jump straight into this room"
         size="md"
       >
-        <QRCodeCard
-          code={room.code}
-          gateName={room.gateName || 'Mount Carmel Arena'}
-          title={room.title}
-          visibility={room.visibility || 'open'}
-          variant="projector"
-          onToast={onToast}
-        />
+        <div className="space-y-4">
+          <QRCodeCard
+            code={room.code}
+            gateName={room.gateName || 'Mount Carmel Arena'}
+            title={room.title}
+            visibility={room.visibility || 'open'}
+            variant="projector"
+            onToast={onToast}
+          />
+          <div className="pt-3 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[#6E7178] inline-flex items-center gap-1.5">
+              <Tv className="w-3.5 h-3.5 text-[#1F4B38]" /> Project live rankings on big screen
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleCopyWatchLink(room.code)}
+                className="px-3 py-1.5 rounded-full bg-[#F7F6F2] hover:bg-[#EFECE6] text-[#111315] text-[11px] font-semibold cursor-pointer"
+              >
+                Copy Dashboard Link
+              </button>
+              <a
+                href={buildRoomWatchUrl(room.code)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-full bg-[#111315] hover:bg-[#27272A] text-white text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                Open Screen <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );

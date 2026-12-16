@@ -138,6 +138,7 @@ function sanitizeLiveRoom(room) {
     hostId: room.hostId,
     hostName: room.hostName,
     hostUnion: room.hostUnion || 'ALL',
+    restrictedUnion: VALID_UNIONS.includes(room.restrictedUnion) ? room.restrictedUnion : null,
     title: room.title,
     mode: room.mode || 'trivia',
     visibility: room.visibility || 'open',
@@ -169,9 +170,16 @@ function buildPublicPayload() {
     events: db.events.map(sanitizeEvent),
     posts: db.posts,
     gameHistory: db.gameHistory.slice(0, 30),
-    // Only expose OPEN (publicly discoverable) non-finished rooms in global bootstrap!
+    // Expose active rooms so everyone across all sub-unions can watch live dashboards (join restrictions enforced on /join)
     liveRooms: db.liveRooms
-      .filter((r) => r.status !== 'finished' && (r.visibility || 'open') === 'open')
+      .filter(
+        (r) =>
+          r.status !== 'finished' &&
+          ((r.visibility || 'open') === 'open' ||
+            Boolean(r.restrictedUnion) ||
+            r.status === 'question' ||
+            r.status === 'reveal')
+      )
       .slice(0, 12)
       .map(sanitizeLiveRoom),
     duels: db.duels.slice(0, 25),
@@ -1325,8 +1333,9 @@ app.get('/api/games/rooms', (req, res) => {
     .filter((r) => {
       if (r.status === 'finished') return false;
       const isOpen = (r.visibility || 'open') === 'open';
-      // Allow private room discovery ONLY if user typed its exact 6-digit PIN!
-      if (!isOpen && (!qNormalized || r.code !== qNormalized)) return false;
+      const isWatchableLive = Boolean(r.restrictedUnion) || r.status === 'question' || r.status === 'reveal';
+      // Private unrestricted lobby rooms require exact PIN; sub-union restricted or ongoing rooms are watchable by all!
+      if (!isOpen && !isWatchableLive && (!qNormalized || r.code !== qNormalized)) return false;
 
       if (union && union !== 'ANY' && (r.hostUnion || 'ALL') !== union) return false;
       if (status && status !== 'all') {
@@ -1338,7 +1347,7 @@ app.get('/api/games/rooms', (req, res) => {
       }
 
       if (q) {
-        const hay = `${r.title} ${r.gateName || ''} ${r.hostName} ${r.hostUnion || ''} ${r.mode || ''} ${r.code}`.toLowerCase();
+        const hay = `${r.title} ${r.gateName || ''} ${r.hostName} ${r.hostUnion || ''} ${r.restrictedUnion || ''} ${r.mode || ''} ${r.code}`.toLowerCase();
         if (!hay.includes(q) && r.code !== qNormalized) return false;
       }
       return true;
@@ -1351,7 +1360,7 @@ app.get('/api/games/rooms', (req, res) => {
 app.post(
   '/api/games/rooms',
   wrap(async (req, res) => {
-    const { hostId, title, mode, visibility, hostUnion, questions } = req.body || {};
+    const { hostId, title, mode, visibility, hostUnion, restrictedUnion, questions } = req.body || {};
     const db = getDb();
     db.liveRooms = db.liveRooms || [];
     const host = db.members.find((m) => m.id === hostId);
@@ -1369,6 +1378,7 @@ app.post(
       hostUnion === 'ALL' || VALID_UNIONS.includes(hostUnion)
         ? hostUnion
         : host.union || 'ALL';
+    const cleanRestrictedUnion = VALID_UNIONS.includes(restrictedUnion) ? restrictedUnion : null;
 
     const room = {
       code: pin,
@@ -1376,6 +1386,7 @@ app.post(
       hostId: host.id,
       hostName: host.name,
       hostUnion: resolvedUnion,
+      restrictedUnion: cleanRestrictedUnion,
       title: (title || `${gateName} Showdown`).trim(),
       mode: cleanMode,
       visibility: cleanVis,
@@ -1442,8 +1453,18 @@ app.post(
 
     const alreadyIn = room.players.some((p) => p.memberId === member.id);
     if (!alreadyIn) {
+      if (room.restrictedUnion && member.union !== room.restrictedUnion) {
+        return res.status(403).json({
+          error: `This game room is restricted to ${room.restrictedUnion} members only. You can still watch the Live Dashboard!`,
+          restrictedUnion: room.restrictedUnion,
+          canWatch: true,
+        });
+      }
       if (room.locked) {
-        return res.status(403).json({ error: 'The host has locked this room lobby.' });
+        return res.status(403).json({
+          error: 'The host has locked this room lobby. You can still watch the Live Dashboard!',
+          canWatch: true,
+        });
       }
       room.players.push({
         memberId: member.id,

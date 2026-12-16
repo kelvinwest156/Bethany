@@ -46,9 +46,14 @@ export default function App() {
     const clean = raw ? raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
     return clean || null;
   });
+  const [pendingWatchPin, setPendingWatchPin] = useState<string | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get('watchPin');
+    const clean = raw ? raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+    return clean || null;
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const raw = new URLSearchParams(window.location.search).get('joinPin');
-    return raw ? 'games' : 'courtyard';
+    const params = new URLSearchParams(window.location.search);
+    return params.has('joinPin') || params.has('watchPin') ? 'games' : 'courtyard';
   });
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
 
@@ -101,7 +106,7 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('joinPin')) {
+    if (params.has('joinPin') || params.has('watchPin')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -271,6 +276,10 @@ export default function App() {
             currentMember={currentMember}
             onNavigate={handleNavigate}
             onOpenCreateEvent={() => setCreateEventOpen(true)}
+            onWatchLiveRoom={(pin) => {
+              setPendingWatchPin(pin);
+              handleNavigate('games');
+            }}
           />
         )}
 
@@ -319,6 +328,8 @@ export default function App() {
             currentMember={currentMember}
             pendingJoinPin={pendingJoinPin}
             onClearJoinPin={() => setPendingJoinPin(null)}
+            pendingWatchPin={pendingWatchPin}
+            onClearWatchPin={() => setPendingWatchPin(null)}
             onStateUpdate={handleStateUpdate}
             onToast={showToast}
           />

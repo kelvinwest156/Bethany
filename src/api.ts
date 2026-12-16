@@ -11,9 +11,13 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     const err = new Error(data.error || `Request failed (${res.status})`) as Error & {
       status?: number;
       requiresPin?: boolean;
+      restrictedUnion?: string;
+      canWatch?: boolean;
     };
     err.status = res.status;
     err.requiresPin = data.requiresPin;
+    err.restrictedUnion = data.restrictedUnion;
+    err.canWatch = data.canWatch;
     throw err;
   }
   return data as T;
@@ -333,6 +337,7 @@ export const api = {
     mode: 'trivia' | 'blitz' | 'mystery';
     visibility: 'open' | 'private';
     hostUnion?: string;
+    restrictedUnion?: string | null;
     questions: {
       id: string;
       question: string;
